@@ -565,7 +565,9 @@ const createPathNameByPointId = (points: Point[]) => {
 const formatActionCall = (item: AutonSequenceItem) => {
   if (item.kind !== "action") return "";
   const actionName = item.name.trim() || "INTAKE";
-  if (item.mode === "run") return `    .run(Actions.${actionName}, ${formatKotlinNumber(item.timeout)})`;
+  if (item.mode === "run" && item.timeout !== 0) {
+    return `    .run(Actions.${actionName}, ${formatKotlinNumber(item.timeout)})`;
+  }
   return `    .${item.mode}(Actions.${actionName})`;
 };
 

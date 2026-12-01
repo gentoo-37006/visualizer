@@ -24,6 +24,24 @@ const roundTrip = (source: string, savedPoses: SavedPose[] = []) => {
 };
 
 describe("path planner kotlin round trip", () => {
+  it("omits only the zero timeout argument when exporting run actions", () => {
+    const source = `val toBasket = Path(
+    Linear(
+        Pose(0.0, 0.0),
+        Pose(24.0, 0.0),
+    ),
+).constantHeading(0.0)
+
+autonSequence(Alliance.RED)
+    .path(toBasket)
+    .run(Actions.INTAKE, 0.0)
+    .run(Actions.DEPOSIT, 1.5)`;
+
+    const exported = roundTrip(source);
+    expect(exported).toBe(source.replace("Actions.INTAKE, 0.0", "Actions.INTAKE"));
+    expect(roundTrip(exported)).toBe(exported);
+  });
+
   it("preserves the manual start heading even when its coordinates match a saved pose", () => {
     const savedPoses: SavedPose[] = [{ name: "ORIGIN", x: 0, y: 0, heading: 0 }];
     const points = [
