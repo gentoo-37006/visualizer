@@ -154,7 +154,7 @@ export function PointCard({
               : axis === "startT"
                 ? linearStartT
                 : linearEndT;
-      setDraftPathHeading(value.toFixed(axis === "startT" || axis === "endT" ? 2 : 1));
+      setDraftPathHeading(value.toFixed(2));
   };
 
   const commitEdit = (axis: "x" | "y" | "heading" | PathHeadingField, val: string) => {
@@ -430,7 +430,7 @@ export function PointCard({
                   type="text"
                   inputMode="decimal"
                   className={styles.inputField}
-                  value={editingAxis === "constant" ? draftPathHeading : constantHeading.toFixed(1)}
+                  value={editingAxis === "constant" ? draftPathHeading : constantHeading.toFixed(2)}
                   onFocus={() => startEditing("constant")}
                   onChange={(e) => {
                     if (isNumericDraft(e.target.value)) setDraftPathHeading(e.target.value);
@@ -449,7 +449,7 @@ export function PointCard({
                       type="text"
                       inputMode="decimal"
                       className={styles.inputField}
-                      value={editingAxis === "start" ? draftPathHeading : startHeading.toFixed(1)}
+                      value={editingAxis === "start" ? draftPathHeading : startHeading.toFixed(2)}
                       onFocus={() => startEditing("start")}
                       onChange={(e) => {
                         if (isNumericDraft(e.target.value)) setDraftPathHeading(e.target.value);
@@ -496,7 +496,7 @@ export function PointCard({
                     type="text"
                     inputMode="decimal"
                     className={styles.inputField}
-                    value={editingAxis === "end" ? draftPathHeading : endHeading.toFixed(1)}
+                    value={editingAxis === "end" ? draftPathHeading : endHeading.toFixed(2)}
                     onFocus={() => startEditing("end")}
                     onChange={(e) => {
                       if (isNumericDraft(e.target.value)) setDraftPathHeading(e.target.value);

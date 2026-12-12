@@ -66,9 +66,9 @@ export function RecordingSidebar({ replay, showTrail, onShowTrailChange, showPat
         <section className={styles.recordingSection} aria-label="Recorded robot position">
           <h3>Robot Position</h3>
           <dl className={styles.recordingReadouts}>
-            <div><dt>X (in)</dt><dd>{replay.pose?.x.toFixed(1) ?? "--"}</dd></div>
-            <div><dt>Y (in)</dt><dd>{replay.pose?.y.toFixed(1) ?? "--"}</dd></div>
-            <div><dt>Heading (deg)</dt><dd>{replay.pose?.heading.toFixed(1) ?? "--"}</dd></div>
+            <div><dt>X (in)</dt><dd>{replay.pose?.x.toFixed(2) ?? "--"}</dd></div>
+            <div><dt>Y (in)</dt><dd>{replay.pose?.y.toFixed(2) ?? "--"}</dd></div>
+            <div><dt>Heading (deg)</dt><dd>{replay.pose?.heading.toFixed(2) ?? "--"}</dd></div>
             <div><dt>Width (in)</dt><dd>{recording.robot.width.toFixed(2)}</dd></div>
             <div><dt>Length (in)</dt><dd>{recording.robot.length.toFixed(2)}</dd></div>
           </dl>

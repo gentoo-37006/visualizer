@@ -8,7 +8,8 @@ import {
   loadSavedPoses,
   SAVED_POSES_STORAGE_KEY,
 } from "../plannerStorage";
-import { INITIAL_POINT_ID } from "../plannerConstants";
+import { FIELD_SIZE_INCHES, INITIAL_POINT_ID } from "../plannerConstants";
+import { toFieldCoords } from "../plannerUtils";
 import type { PlannerSnapshot } from "../plannerTypes";
 
 class MemoryStorage {
@@ -104,6 +105,30 @@ describe("auton draft persistence", () => {
 
     saveAutonDraft(snapshot);
     expect(loadAutonDraft()).toEqual(snapshot);
+  });
+
+  it("keeps legacy draft waypoints and spline offsets in the same place in inches", () => {
+    const endpoint = {
+      id: "a", nx: 0.75, ny: 0.25,
+      startControlOffsetNx: 0.05, endControlOffsetNy: -0.1,
+      controlPoints: [{ id: "join", nx: 0.25, ny: 0.75, pathGeometry: "spline", endControlOffsetNx: -0.05 }],
+    };
+    const snapshot = { points: [startPoint, endpoint], sequenceItems: [] };
+    store({ ...snapshot, undoStack: [snapshot], redoStack: [snapshot] });
+
+    const migrated = loadAutonDraft()!;
+    for (const entry of [migrated, migrated.undoStack![0], migrated.redoStack![0]]) {
+      const point = entry.points[1];
+      const join = point.controlPoints![0];
+      expect(toFieldCoords(point.nx, point.ny)).toEqual({ x: expect.closeTo(36), y: expect.closeTo(36) });
+      expect(toFieldCoords(join.nx, join.ny)).toEqual({ x: expect.closeTo(-36), y: expect.closeTo(-36) });
+      expect(point.startControlOffsetNx! * FIELD_SIZE_INCHES).toBeCloseTo(7.2);
+      expect(point.endControlOffsetNy! * FIELD_SIZE_INCHES).toBeCloseTo(-14.4);
+      expect(join.endControlOffsetNx! * FIELD_SIZE_INCHES).toBeCloseTo(-7.2);
+    }
+
+    saveAutonDraft(migrated);
+    expect(loadAutonDraft()).toEqual(migrated);
   });
 
   it("round trips undo and redo history with the draft", () => {
@@ -338,7 +363,7 @@ describe("auton draft persistence", () => {
     saveAutonDraft({ ...current, undoStack: [current], redoStack: [current] });
 
     expect(writes).toHaveLength(2);
-    expect(JSON.parse(writes[1])).toEqual(current);
+    expect(JSON.parse(writes[1])).toEqual({ ...current, fieldSizeInches: FIELD_SIZE_INCHES });
   });
 
   it("does not throw when storage refuses the write", () => {

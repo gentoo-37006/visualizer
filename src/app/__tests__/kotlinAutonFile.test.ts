@@ -24,6 +24,23 @@ const roundTrip = (source: string, savedPoses: SavedPose[] = []) => {
 };
 
 describe("path planner kotlin round trip", () => {
+  it("preserves pose coordinates and headings to the hundredth", () => {
+    const source = `val precise = Path(
+    Spline(
+        Pose(0.02, 0.0, 0.02),
+        Pose(5.12, 3.33),
+        Pose(10.42, -3.95),
+        Pose(12.34, -8.79),
+    ),
+).constantHeading(10.12)
+
+autonSequence(Alliance.RED)
+    .path(precise)`;
+    const savedPoses: SavedPose[] = [{ name: "ORIGIN", x: 0, y: 0, heading: 0 }];
+    expect(roundTrip(source, savedPoses)).toBe(source);
+    expect(serializeSavedPosesKotlin([{ name: "PRECISE", x: 12.34, y: -8.79, heading: 10.12 }]))
+      .toBe("val START_PRECISE = Pose(12.34, -8.79, 10.12)");
+  });
   it("omits only the zero timeout argument when exporting run actions", () => {
     const source = `val toBasket = Path(
     Linear(
@@ -309,8 +326,8 @@ val START_BLUE_DEFAULT = startPose(
     );
 
     expect(poses).toMatchObject([
-      { name: "RED_DEFAULT", x: -63, y: 62, heading: 180 },
-      { name: "BLUE_DEFAULT", x: 63, y: -62, heading: 0 },
+      { name: "RED_DEFAULT", x: -61.675, y: 60.675, heading: 180 },
+      { name: "BLUE_DEFAULT", x: 61.675, y: -60.675, heading: 0 },
     ]);
   });
 
@@ -339,16 +356,16 @@ object Poses {
 }`;
 
     expect(parseSavedPosesKotlin(source)).toMatchObject([
-      { name: "RED_DEFAULT", x: -64, y: 64, heading: 180 },
-      { name: "RED_CLOSE", x: -16, y: -64, heading: 180 },
-      { name: "BLUE_DEFAULT", x: 64, y: -64, heading: 0 },
-      { name: "BLUE_CLOSE", x: 16, y: 64, heading: 0 },
+      { name: "RED_DEFAULT", x: -62.675, y: 62.675, heading: 180 },
+      { name: "RED_CLOSE", x: -16, y: -62.675, heading: 180 },
+      { name: "BLUE_DEFAULT", x: 62.675, y: -62.675, heading: 0 },
+      { name: "BLUE_CLOSE", x: 16, y: 62.675, heading: 0 },
     ]);
     expect(parseSavedPosesKotlin(source, { width: 18, length: 20 })).toMatchObject([
-      { name: "RED_DEFAULT", x: -63, y: 62, heading: 180 },
-      { name: "RED_CLOSE", x: -15, y: -62, heading: 180 },
-      { name: "BLUE_DEFAULT", x: 63, y: -62, heading: 0 },
-      { name: "BLUE_CLOSE", x: 15, y: 62, heading: 0 },
+      { name: "RED_DEFAULT", x: -61.675, y: 60.675, heading: 180 },
+      { name: "RED_CLOSE", x: -15, y: -60.675, heading: 180 },
+      { name: "BLUE_DEFAULT", x: 61.675, y: -60.675, heading: 0 },
+      { name: "BLUE_CLOSE", x: 15, y: 60.675, heading: 0 },
     ]);
   });
 
@@ -543,7 +560,7 @@ val CHAIN = DIAGONAL.mirrorX().rotate(-45.0).invert()`);
   it("does not retain unrotated start alignment after a rotation", () => {
     const poses = parseSavedPosesKotlin(`val START_BASE = startPose(WEST_WALL, NORTH_WALL, Heading.SOUTH)
 val TURNED = START_BASE.rotate(90.0, true)`);
-    expect(poses[1]).toMatchObject({ x: 64, y: 64, heading: -90 });
+    expect(poses[1]).toMatchObject({ x: 62.675, y: 62.675, heading: -90 });
     expect(poses[1].start).toBeUndefined();
     expect(resolveSavedPose(poses[1], { width: 18, length: 20 })).toEqual(poses[1]);
     expect(parseSavedPosesKotlin(serializeSavedPosesKotlin(poses))).toEqual(poses);
@@ -613,8 +630,8 @@ val BASE = Pose(10.0, 20.0, 30.0)`;
 val START_MIRROR = START_BASE.mirrorY()
 val START_DIRECT = startPose(WEST_WALL, NORTH_WALL, Heading.SOUTH).mirrorY()`);
     for (const pose of poses.slice(1)) {
-      expect(pose).toMatchObject({ x: 64, y: 64, start: { horizontal: { reference: "EAST_WALL", offset: -1 }, facing: "SOUTH" } });
-      expect(resolveSavedPose(pose, { width: 18, length: 20 })).toMatchObject({ x: 63, y: 62 });
+      expect(pose).toMatchObject({ x: 62.675, y: 62.675, start: { horizontal: { reference: "EAST_WALL", offset: -1 }, facing: "SOUTH" } });
+      expect(resolveSavedPose(pose, { width: 18, length: 20 })).toMatchObject({ x: 61.675, y: 60.675 });
     }
     expect(parseSavedPosesKotlin(serializeSavedPosesKotlin(poses))).toEqual(poses);
   });
@@ -635,10 +652,25 @@ val CYCLE_B = CYCLE_A.invert()`);
     expect(serializeSavedPosesKotlin(poses)).toBe("val SHOOT_RED = Pose(-12.2, -59.0)\nval SHOOT_BLUE = SHOOT_RED.invert()");
     expect(parseSavedPosesKotlin(serializeSavedPosesKotlin(poses))).toEqual(poses);
   });
+  it("resolves cached wall references to the new field edge while preserving explicit coordinates", () => {
+    const wallPose: SavedPose = {
+      name: "OLD",
+      x: -64,
+      y: 64,
+      heading: 0,
+      start: {
+        horizontal: { value: -72, offset: 1, reference: "WEST_WALL" },
+        vertical: { value: 72, offset: -1 },
+        facing: "NORTH",
+      },
+    };
+    expect(resolveSavedPose(wallPose, { width: 16, length: 16 })).toMatchObject({ x: -62.675, y: 64 });
+  });
+
   it("retains start alignment and recalculates the sideways footprint", () => {
     const [pose] = parseSavedPosesKotlin("val START_SIDE = startPose(WEST_WALL, Vertical(24.0, Offset.NEG), Heading.EAST)");
-    expect(pose.start).toEqual({ horizontal: { value: -72, offset: 1, reference: "WEST_WALL" }, vertical: { value: 24, offset: -1 }, facing: "EAST" });
-    expect(resolveSavedPose(pose, { width: 14, length: 20 })).toMatchObject({ x: -62, y: 17, heading: 90 });
+    expect(pose.start).toEqual({ horizontal: { value: -70.675, offset: 1, reference: "WEST_WALL" }, vertical: { value: 24, offset: -1 }, facing: "EAST" });
+    expect(resolveSavedPose(pose, { width: 14, length: 20 })).toMatchObject({ x: -60.675, y: 17, heading: 90 });
     expect(parseSavedPosesKotlin(serializeSavedPosesKotlin([pose]))).toEqual([pose]);
   });
   it("preserves named presets on every path endpoint", () => {

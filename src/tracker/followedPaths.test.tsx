@@ -2,8 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { followedFieldPaths, parseFollowedPath, parsePathProgress } from "./followedPaths";
 import { PathLayer } from "../field/PathLayer";
+import { FIELD_SIZE_INCHES } from "../field/geometry";
 import { INITIAL_POINT_COLOR, POINT_RADIUS } from "../app/plannerConstants";
 
+const viewport = { width: FIELD_SIZE_INCHES, height: FIELD_SIZE_INCHES, padding: 0, border: 0 };
 const path = { id: 1, points: [{ x: 0, y: 0 }, { x: 24, y: 24 }] };
 describe("followed paths", () => {
   it("validates bounded geometry before rendering", () => {
@@ -19,11 +21,11 @@ describe("followed paths", () => {
     expect(parsePathProgress(null)).toBeNull();
   });
   it("matches planner marker sizes, start color, and full opacity without labels", () => {
-    const html = renderToStaticMarkup(<PathLayer paths={followedFieldPaths([path, { ...path, id: 2 }])} showEndpoints viewport={{ width: 144, height: 144, padding: 0, border: 0 }} />);
+    const html = renderToStaticMarkup(<PathLayer paths={followedFieldPaths([path, { ...path, id: 2 }])} showEndpoints viewport={viewport} />);
     expect(html).not.toContain('opacity=');
     expect(html).toContain(`fill="${INITIAL_POINT_COLOR}"`);
     const coordinates = html.match(/d="M ([\d.]+) ([\d.]+) L ([\d.]+) ([\d.]+)"/)!;
-    expect(coordinates.slice(1).map(Number)).toEqual([72, 72, 96, expect.closeTo(48)]);
+    expect(coordinates.slice(1).map(Number)).toEqual([70.675, 70.675, expect.closeTo(94.675), expect.closeTo(46.675)]);
     expect(html.match(/<circle/g)).toHaveLength(3);
     expect(html.match(new RegExp(`r="${POINT_RADIUS}"`, "g"))).toHaveLength(3);
     expect(html).not.toContain('<text');
@@ -35,7 +37,7 @@ describe("followed paths", () => {
     ];
     const parsed = parseFollowedPath({ ...path, curves })!;
     expect(parsed.curves).toEqual(curves);
-    const html = renderToStaticMarkup(<PathLayer paths={followedFieldPaths([parsed])} showEndpoints viewport={{ width: 144, height: 144, padding: 0, border: 0 }} />);
+    const html = renderToStaticMarkup(<PathLayer paths={followedFieldPaths([parsed])} showEndpoints viewport={viewport} />);
     expect(html).toContain(' C ');
     expect(html).not.toContain('<text');
     expect(html.match(/<circle/g)).toHaveLength(2);

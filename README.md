@@ -141,7 +141,7 @@ and the robot does not stop between them.
 The field defaults to the current season's image and can be switched by
 double-clicking an empty part of the field. A custom image can be uploaded
 there too — it is downscaled and stored locally, and stretched over the square
-144 × 144 inch field the same way the built-in presets are.
+141.35 × 141.35 inch field the same way the built-in presets are.
 
 ## Live tracker
 

@@ -814,7 +814,7 @@ function SavedPosesPanel({ savedPoses }: { savedPoses: SavedPose[] }) {
         savedPoses.map((pose) => (
           <div className={`${styles.poseCard} ${styles.startPoseListCard}`} key={savedPoseVariable(pose)}>
             <div className={styles.poseName}>{savedPoseVariable(pose)}</div>
-            <div className={styles.inputField}>{pose.x.toFixed(1)}, {pose.y.toFixed(1)}, {pose.heading.toFixed(1)}°</div>
+            <div className={styles.inputField}>{pose.x.toFixed(2)}, {pose.y.toFixed(2)}, {pose.heading.toFixed(2)}°</div>
             <PoseDetails pose={pose} />
           </div>
         ))

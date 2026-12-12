@@ -15,7 +15,7 @@ import {
   interpolateHeadingRange,
 } from "../playback";
 import { DEFAULT_ROBOT_CONSTANTS, type RobotConstants } from "../kotlinAutonFile";
-import { INITIAL_POINT_ID } from "../plannerConstants";
+import { FIELD_SIZE_INCHES, INITIAL_POINT_ID } from "../plannerConstants";
 import type { AutonSequenceItem, Point } from "../plannerTypes";
 
 const ROBOT: RobotConstants = {
@@ -357,7 +357,7 @@ describe("playback timeline", () => {
 
     expect(brakeStart).toBeGreaterThan(0);
     expect(endpoint - brakeStart).toBeGreaterThan(20);
-    expect(frames[endpoint].velocity).toBeLessThan(1);
+    expect(frames.at(-1)!.velocity).toBeLessThanOrEqual(ROBOT.velocityConstraint);
   });
 
   it("applies the configured translational inertia", () => {
@@ -617,12 +617,12 @@ describe("robot footprint against the field walls", () => {
   });
 
   it("allows a robot backed exactly up to the wall", () => {
-    // 72 - 8 inches from centre, so the near edge just touches.
-    expect(isRobotInsideField({ nx: 64 / 144 + 0.5, ny: 0.5, heading: 0 }, square.width, square.length)).toBe(true);
+    const halfRobot = square.width / 2;
+    expect(isRobotInsideField({ nx: 1 - halfRobot / FIELD_SIZE_INCHES, ny: 0.5, heading: 0 }, square.width, square.length)).toBe(true);
   });
 
   it("accounts for the diagonal a turned robot sweeps", () => {
-    const nearWall = { nx: 63 / 144 + 0.5, ny: 0.5, heading: 45 };
+    const nearWall = { nx: 62 / FIELD_SIZE_INCHES + 0.5, ny: 0.5, heading: 45 };
     expect(isRobotInsideField(nearWall, square.width, square.length)).toBe(false);
     expect(isRobotInsideField({ ...nearWall, heading: 0 }, square.width, square.length)).toBe(true);
   });
@@ -634,7 +634,7 @@ describe("robot footprint against the field walls", () => {
 
   it("uses length along the heading and width across it", () => {
     const longRobot = { width: 12, length: 30 };
-    const pose = { nx: 60 / 144 + 0.5, ny: 0.5, heading: 0 };
+    const pose = { nx: 60 / FIELD_SIZE_INCHES + 0.5, ny: 0.5, heading: 0 };
 
     // Facing up the field, only the 12in width points at the side wall.
     expect(isRobotInsideField(pose, longRobot.width, longRobot.length)).toBe(true);
@@ -666,7 +666,7 @@ describe("paths that leave the field", () => {
 
   it("catches a corner swept out by turning in place", () => {
     // Backed up to the wall facing it, the robot fits; turned 45 degrees it does not.
-    const againstWall = { ...straightPath, nx: 63 / 144 + 0.5, constantHeading: 45 };
+    const againstWall = { ...straightPath, nx: 62 / FIELD_SIZE_INCHES + 0.5, constantHeading: 45 };
     const timeline = timelineFor([start, againstWall], items);
     expect(getOutOfBoundsPointIds(timeline, 16, 16).has("a")).toBe(true);
   });

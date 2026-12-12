@@ -6,8 +6,8 @@ const viewport = { width: 1000, height: 1000, border: 3, padding: 10 };
 describe("shared field coordinates", () => {
   it("maps the center and field corners with the planner's border and handle padding", () => {
     expect(fieldToViewport({ x: 0, y: 0 }, viewport)).toEqual({ x: 510, y: 510 });
-    expect(fieldToViewport({ x: -72, y: 72 }, viewport)).toEqual({ x: 13, y: 13 });
-    expect(fieldToViewport({ x: 72, y: -72 }, viewport)).toEqual({ x: 1007, y: 1007 });
+    expect(fieldToViewport({ x: -70.675, y: 70.675 }, viewport)).toEqual({ x: 13, y: 13 });
+    expect(fieldToViewport({ x: 70.675, y: -70.675 }, viewport)).toEqual({ x: 1007, y: 1007 });
   });
 
   it("keeps a non-square robot centered and preserves off-field positions", () => {

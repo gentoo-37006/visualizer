@@ -5,7 +5,7 @@ import {
   type RobotConstants,
   type SavedPose,
 } from "./kotlinAutonFile";
-import { INITIAL_POINT_ID } from "./plannerConstants";
+import { FIELD_SIZE_INCHES, INITIAL_POINT_ID, LEGACY_FIELD_SIZE_INCHES } from "./plannerConstants";
 import { seededColor } from "./plannerColors";
 import type {
   AutonActionItem,
@@ -20,7 +20,7 @@ import type {
   Point,
   SimulationParameters,
 } from "./plannerTypes";
-import { generateId } from "./plannerUtils";
+import { generateId, toNormalizedCoords } from "./plannerUtils";
 
 export const SAVED_POSES_STORAGE_KEY = "auton-visualizer:saved-poses";
 export const ROBOT_CONSTANTS_STORAGE_KEY = "auton-visualizer:robot-constants";
@@ -331,7 +331,26 @@ const sanitizeSequenceItem = (value: unknown, unclaimedPointIds: Set<string>): A
 const sanitizeAlliance = (value: unknown, fallback: AutonAlliance): AutonAlliance =>
   value === "BLUE" || value === "RED" ? value : fallback;
 
-const sanitizePlannerSnapshot = (value: unknown, fallbackAlliance: AutonAlliance): PlannerSnapshot | null => {
+const rescaleDraftPosition = <T extends ControlPoint>(point: T, oldFieldSize: number): T => {
+  const scaled = {
+    ...point,
+    ...toNormalizedCoords((point.nx - 0.5) * oldFieldSize, (0.5 - point.ny) * oldFieldSize),
+  };
+  const scale = oldFieldSize / FIELD_SIZE_INCHES;
+  for (const key of [
+    "startControlOffsetNx", "startControlOffsetNy",
+    "endControlOffsetNx", "endControlOffsetNy",
+    "controlOffsetNx", "controlOffsetNy",
+  ] as const) {
+    const offset = point[key];
+    if (isFiniteNumber(offset)) scaled[key] = offset * scale;
+  }
+  return scaled;
+};
+
+const sanitizePlannerSnapshot = (
+  value: unknown, fallbackAlliance: AutonAlliance, oldFieldSize: number
+): PlannerSnapshot | null => {
   if (typeof value !== "object" || value === null) return null;
 
   const candidate = value as Partial<PlannerSnapshot>;
@@ -339,7 +358,15 @@ const sanitizePlannerSnapshot = (value: unknown, fallbackAlliance: AutonAlliance
 
   const points = candidate.points
     .map((point, index) => sanitizePoint(point, index))
-    .filter((point): point is Point => point !== null);
+    .filter((point): point is Point => point !== null)
+    .map(point => {
+      if (oldFieldSize === FIELD_SIZE_INCHES) return point;
+      const scaled = rescaleDraftPosition(point, oldFieldSize);
+      if (point.controlPoints) {
+        scaled.controlPoints = point.controlPoints.map(segment => rescaleDraftPosition(segment, oldFieldSize));
+      }
+      return scaled;
+    });
   if (points.length === 0 || points[0].id !== INITIAL_POINT_ID) return null;
 
   // Path points can only be reordered through the sequence, so the two lists have to agree.
@@ -373,15 +400,18 @@ export const loadAutonDraft = (
 
   try {
     const parsedDraft: unknown = JSON.parse(storedDraft);
-    const snapshot = sanitizePlannerSnapshot(parsedDraft, fallbackAlliance);
-    if (!snapshot || typeof parsedDraft !== "object" || parsedDraft === null) return null;
+    if (typeof parsedDraft !== "object" || parsedDraft === null) return null;
+    const candidate = parsedDraft as { fieldSizeInches?: unknown; undoStack?: unknown; redoStack?: unknown };
+    const fieldSize = candidate.fieldSizeInches;
+    const oldFieldSize = isFiniteNumber(fieldSize) && fieldSize > 0 ? fieldSize : LEGACY_FIELD_SIZE_INCHES;
+    const snapshot = sanitizePlannerSnapshot(candidate, fallbackAlliance, oldFieldSize);
+    if (!snapshot) return null;
 
-    const candidate = parsedDraft as { undoStack?: unknown; redoStack?: unknown };
     const sanitizeHistoryStack = (stack: unknown) =>
       Array.isArray(stack)
         ? limitHistoryDepth(
             stack
-              .map((entry) => sanitizePlannerSnapshot(entry, fallbackAlliance))
+              .map((entry) => sanitizePlannerSnapshot(entry, fallbackAlliance, oldFieldSize))
               .filter((entry): entry is PlannerSnapshot => entry !== null)
           )
         : undefined;
@@ -405,7 +435,7 @@ export const saveAutonDraft = (snapshot: PersistedPlannerDraft) => {
   if (typeof window === "undefined") return;
 
   try {
-    window.localStorage.setItem(AUTON_DRAFT_STORAGE_KEY, JSON.stringify(snapshot));
+    window.localStorage.setItem(AUTON_DRAFT_STORAGE_KEY, JSON.stringify({ ...snapshot, fieldSizeInches: FIELD_SIZE_INCHES }));
     return;
   } catch {
     // A full quota (usually a large custom field image) must not break editing.
@@ -417,7 +447,7 @@ export const saveAutonDraft = (snapshot: PersistedPlannerDraft) => {
     const { points, sequenceItems, alliance } = snapshot;
     window.localStorage.setItem(
       AUTON_DRAFT_STORAGE_KEY,
-      JSON.stringify({ points, sequenceItems, alliance })
+      JSON.stringify({ points, sequenceItems, alliance, fieldSizeInches: FIELD_SIZE_INCHES })
     );
   } catch {
     // Nothing else to give up; the draft stays in memory for this session.

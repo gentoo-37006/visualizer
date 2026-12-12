@@ -126,9 +126,9 @@ export function TrackerApp({ assetBase = "", endpoint = "/visualizer/", preview 
             <section className={styles.recordingSection} aria-label="Live robot position">
               <h3>Robot Position</h3>
               <dl className={styles.recordingReadouts}>
-                <div><dt>X (in)</dt><dd>{pose?.x.toFixed(1) ?? "--"}</dd></div>
-                <div><dt>Y (in)</dt><dd>{pose?.y.toFixed(1) ?? "--"}</dd></div>
-                <div><dt>Heading (deg)</dt><dd>{pose?.heading.toFixed(1) ?? "--"}</dd></div>
+                <div><dt>X (in)</dt><dd>{pose?.x.toFixed(2) ?? "--"}</dd></div>
+                <div><dt>Y (in)</dt><dd>{pose?.y.toFixed(2) ?? "--"}</dd></div>
+                <div><dt>Heading (deg)</dt><dd>{pose?.heading.toFixed(2) ?? "--"}</dd></div>
                 <div><dt>Width (in)</dt><dd>{robot?.width.toFixed(2) ?? "--"}</dd></div>
                 <div><dt>Length (in)</dt><dd>{robot?.length.toFixed(2) ?? "--"}</dd></div>
               </dl>

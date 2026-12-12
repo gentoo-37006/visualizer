@@ -1,4 +1,4 @@
-export const FIELD_SIZE_INCHES = 144;
+export const FIELD_SIZE_INCHES = 141.35;
 
 export type FieldPose = { x: number; y: number; heading: number };
 export type RobotSize = { width: number; length: number };

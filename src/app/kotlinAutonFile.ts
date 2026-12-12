@@ -1,4 +1,4 @@
-import { FIELD_SIZE_INCHES, INITIAL_POINT_ID } from "./plannerConstants";
+import { FIELD_SIZE_INCHES, INITIAL_POINT_ID, LEGACY_FIELD_SIZE_INCHES } from "./plannerConstants";
 import type {
   AutonActionMode,
   AutonAlliance,
@@ -10,7 +10,7 @@ import type {
 import { generateId, getPathSegments, normalizeHeading, resolvePathSegments, toFieldCoords, toNormalizedCoords } from "./plannerUtils";
 import { seededColor } from "./plannerColors";
 
-const formatKotlinNumber = (value: number) => value.toFixed(1);
+const formatKotlinPoseNumber = (value: number) => value.toFixed(2).replace(/(\.\d)0$/, "$1");
 
 /**
  * Positions along a path run 0 to 1, so a single decimal — fine for inches and
@@ -25,7 +25,7 @@ const formatKotlinPathT = (value: number) => {
 };
 const DEFAULT_ROBOT_WIDTH = 16;
 const DEFAULT_ROBOT_LENGTH = 16;
-const POSE_MATCH_EPSILON = 0.05;
+const POSE_MATCH_EPSILON = 0.005;
 const START_POSE_PREFIX = "START_";
 export const DEFAULT_AUTON_ALLIANCE: AutonAlliance = "BLUE";
 
@@ -54,12 +54,23 @@ export const findSavedPose = (poses: SavedPose[], name: string) => poses.find(po
   ?? poses.find(pose => pose.name === name)
   ?? poses.find(pose => !pose.kotlinName && stripStartPosePrefix(pose.name) === stripStartPosePrefix(name));
 
+const resolveWallPosition = ({ value, reference }: { value: number; reference?: string }) => {
+  // Old saved poses cache the wall's coordinate alongside its Kotlin name.
+  if (value === LEGACY_FIELD_SIZE_INCHES / 2 && (reference === "EAST_WALL" || reference === "NORTH_WALL")) {
+    return FIELD_SIZE_INCHES / 2;
+  }
+  if (value === -LEGACY_FIELD_SIZE_INCHES / 2 && (reference === "WEST_WALL" || reference === "SOUTH_WALL")) {
+    return -FIELD_SIZE_INCHES / 2;
+  }
+  return value;
+};
+
 export function resolveSavedPose(pose: SavedPose, dimensions: { width: number; length: number }): SavedPose {
   if (!pose.start) return pose;
   const sideways = pose.start.facing === "EAST" || pose.start.facing === "WEST";
   return { ...pose,
-    x: pose.start.horizontal.value + pose.start.horizontal.offset * (sideways ? dimensions.length : dimensions.width) / 2,
-    y: pose.start.vertical.value + pose.start.vertical.offset * (sideways ? dimensions.width : dimensions.length) / 2,
+    x: resolveWallPosition(pose.start.horizontal) + pose.start.horizontal.offset * (sideways ? dimensions.length : dimensions.width) / 2,
+    y: resolveWallPosition(pose.start.vertical) + pose.start.vertical.offset * (sideways ? dimensions.width : dimensions.length) / 2,
     heading: { NORTH: 0, EAST: 90, SOUTH: 180, WEST: -90 }[pose.start.facing],
   };
 }
@@ -67,11 +78,11 @@ export function resolveSavedPose(pose: SavedPose, dimensions: { width: number; l
 export function serializeSavedPosesKotlin(poses: SavedPose[]): string {
   const coordinate = (value: { value: number; offset: number; reference?: string }, axis: "Horizontal" | "Vertical") => {
     if (value.reference && /^(EAST|WEST|NORTH|SOUTH)_WALL$/.test(value.reference)) return value.reference;
-    return `${axis}(${formatKotlinNumber(value.value)}, Offset.${value.offset < 0 ? "NEG" : value.offset > 0 ? "POS" : "NONE"})`;
+    return `${axis}(${formatKotlinPoseNumber(value.value)}, Offset.${value.offset < 0 ? "NEG" : value.offset > 0 ? "POS" : "NONE"})`;
   };
   return poses.map(pose => `val ${savedPoseVariable(pose)} = ${pose.source ?? (pose.start
     ? `startPose(${coordinate(pose.start.horizontal, "Horizontal")}, ${coordinate(pose.start.vertical, "Vertical")}, Heading.${pose.start.facing})`
-    : `Pose(${formatKotlinNumber(pose.x)}, ${formatKotlinNumber(pose.y)}, ${formatKotlinNumber(pose.heading)})`)}`).join("\n");
+    : `Pose(${formatKotlinPoseNumber(pose.x)}, ${formatKotlinPoseNumber(pose.y)}, ${formatKotlinPoseNumber(pose.heading)})`)}`).join("\n");
 }
 
 export type RobotConstants = {
@@ -186,9 +197,9 @@ const formatKotlinPose = (
 
   const coords = toFieldCoords(point.nx, point.ny);
   const headingArgument = heading !== undefined && normalizeHeading(heading) !== 0
-    ? `, ${formatKotlinNumber(normalizeHeading(heading))}`
+    ? `, ${formatKotlinPoseNumber(normalizeHeading(heading))}`
     : "";
-  return `Pose(${formatKotlinNumber(coords.x)}, ${formatKotlinNumber(coords.y)}${headingArgument})`;
+  return `Pose(${formatKotlinPoseNumber(coords.x)}, ${formatKotlinPoseNumber(coords.y)}${headingArgument})`;
 };
 
 const stripLineComment = (line: string) => line.replace(/\/\/.*$/, "");
@@ -566,7 +577,7 @@ const formatActionCall = (item: AutonSequenceItem) => {
   if (item.kind !== "action") return "";
   const actionName = item.name.trim() || "INTAKE";
   if (item.mode === "run" && item.timeout !== 0) {
-    return `    .run(Actions.${actionName}, ${formatKotlinNumber(item.timeout)})`;
+    return `    .run(Actions.${actionName}, ${item.timeout.toFixed(1)})`;
   }
   return `    .${item.mode}(Actions.${actionName})`;
 };
@@ -630,12 +641,12 @@ export const serializePathPlannerKotlin = (
       const shouldExportLinearT = Math.abs(linearStartT) > 0.0001 || Math.abs(linearEndT - 1) > 0.0001;
       const headingCall =
         headingMode === "linear"
-          ? `linearHeading(${formatKotlinNumber(point.startHeading ?? 0)}, ${formatKotlinNumber(point.endHeading ?? 0)}${shouldExportLinearT ? `, ${formatKotlinPathT(linearStartT)}, ${formatKotlinPathT(linearEndT)}` : ""})`
+          ? `linearHeading(${formatKotlinPoseNumber(point.startHeading ?? 0)}, ${formatKotlinPoseNumber(point.endHeading ?? 0)}${shouldExportLinearT ? `, ${formatKotlinPathT(linearStartT)}, ${formatKotlinPathT(linearEndT)}` : ""})`
           : headingMode === "tangential"
             ? point.tangentReversed
               ? "reversedTangentHeading()"
               : "tangentHeading()"
-            : `constantHeading(${formatKotlinNumber(point.constantHeading ?? 0)})`;
+            : `constantHeading(${formatKotlinPoseNumber(point.constantHeading ?? 0)})`;
 
       return `val ${pathName} = Path(
 ${segmentDeclarations.join("\n")}

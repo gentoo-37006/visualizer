@@ -23,7 +23,7 @@ describe("field coordinates", () => {
       [0, 0],
       [24, -36],
       [-60, 60],
-      [71.5, -71.5],
+      [70.5, -70.5],
     ]) {
       const { nx, ny } = toNormalizedCoords(x, y);
       const back = toFieldCoords(nx, ny);
@@ -180,8 +180,9 @@ describe("mixed path segments", () => {
       "new"
     );
 
-    expect(segment.nx).toBeCloseTo(0.6, 10);
-    expect(segment.ny).toBeCloseTo(0.5 + 2 / 15, 10);
+    const end = toFieldCoords(segment.nx, segment.ny);
+    expect(end.x).toBeCloseTo(24 * 3 / 5, 10);
+    expect(end.y).toBeCloseTo(-24 * 4 / 5, 10);
     expect(segment.startControlOffsetNx).toBeCloseTo((segment.nx - 0.5) / 3, 10);
     expect(segment.startControlOffsetNy).toBeCloseTo((segment.ny - 0.5) / 3, 10);
     expect(segment.endControlOffsetNx).toBeCloseTo(segment.startControlOffsetNx!, 10);

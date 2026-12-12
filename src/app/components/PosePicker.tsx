@@ -21,7 +21,7 @@ export function PoseDetails({ pose }: { pose: SavedPose }) {
   const alignment = (axis: "horizontal" | "vertical") => {
     const coordinate = pose.start![axis];
     const dimension = axis === "horizontal" ? (sideways ? "length" : "width") : (sideways ? "width" : "length");
-    return <><span>{coordinate.reference?.replaceAll("_", " ") ?? `${coordinate.value.toFixed(1)} in`}</span><span>{coordinate.offset === 0 ? "No offset" : `${coordinate.offset > 0 ? "+" : "−"} ½ ${dimension}`}</span></>;
+    return <><span>{coordinate.reference?.replaceAll("_", " ") ?? `${coordinate.value.toFixed(2)} in`}</span><span>{coordinate.offset === 0 ? "No offset" : `${coordinate.offset > 0 ? "+" : "−"} ½ ${dimension}`}</span></>;
   };
   return <dl className={styles.details}><dt>X alignment</dt><dd>{alignment("horizontal")}</dd><dt>Y alignment</dt><dd>{alignment("vertical")}</dd><dt>Facing</dt><dd>{pose.start.facing}</dd></dl>;
 }
@@ -80,12 +80,12 @@ export function PosePicker({ x, y, heading, poseName, savedPoses, label, onChang
   return <div className={styles.root}>
     <button ref={trigger} type="button" className={styles.trigger} aria-label={label} aria-haspopup="dialog" aria-expanded={open} onClick={() => {
       if (open) { commit(); return; }
-      setDraft({ x: x.toFixed(1), y: y.toFixed(1), heading: (heading ?? 0).toFixed(1) }); dirty.current = false; setActive(-1); setOpen(true);
+      setDraft({ x: x.toFixed(2), y: y.toFixed(2), heading: (heading ?? 0).toFixed(2) }); dirty.current = false; setActive(-1); setOpen(true);
     }}><span>{selected ? <strong>{savedPoseVariable(selected)}</strong> : <span className={styles.inlinePose}>
       <span className={styles.separator}>(</span>
       {coordinates.map((value, index) => <span key={index} className={styles.coordinateCell}>
         {index > 0 && <span className={styles.separator}>,</span>}
-        <span className={styles.coordinateValue}>{value.toFixed(1)}</span>
+        <span className={styles.coordinateValue}>{value.toFixed(2)}</span>
         {index === 2 && <span className={styles.separator}>°</span>}
       </span>)}
       <span className={styles.separator}>)</span>
@@ -111,7 +111,7 @@ export function PosePicker({ x, y, heading, poseName, savedPoses, label, onChang
         </label>)}
         <span className={styles.separator} aria-hidden="true">)</span>
       </div>
-      <div id={id} role="listbox" aria-label="Saved poses" className={styles.options}>{options.map((pose, index) => <button id={`${id}-${index}`} type="button" role="option" aria-selected={selected === pose} className={active === index ? styles.highlighted : ""} key={savedPoseVariable(pose)} onPointerDown={event => event.preventDefault()} onClick={() => choose(pose)}><span className={styles.optionContent}><strong>{savedPoseVariable(pose)}</strong><span>{pose.x.toFixed(1)}, {pose.y.toFixed(1)}, {pose.heading.toFixed(1)}°</span></span>{selected === pose && <svg className={styles.check} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>}</button>)}{options.length === 0 && <span className={styles.empty}>No saved poses</span>}</div>
+      <div id={id} role="listbox" aria-label="Saved poses" className={styles.options}>{options.map((pose, index) => <button id={`${id}-${index}`} type="button" role="option" aria-selected={selected === pose} className={active === index ? styles.highlighted : ""} key={savedPoseVariable(pose)} onPointerDown={event => event.preventDefault()} onClick={() => choose(pose)}><span className={styles.optionContent}><strong>{savedPoseVariable(pose)}</strong><span>{pose.x.toFixed(2)}, {pose.y.toFixed(2)}, {pose.heading.toFixed(2)}°</span></span>{selected === pose && <svg className={styles.check} width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6" /></svg>}</button>)}{options.length === 0 && <span className={styles.empty}>No saved poses</span>}</div>
     </div>, document.body)}
   </div>;
 }
