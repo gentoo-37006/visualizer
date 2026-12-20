@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listHubRecordings, readHubRecording, recordingForRefresh, type HubRecording } from "./hubRecordings";
+import { listHubRecordings, readHubRecording, type HubRecording } from "./hubRecordings";
 
 export function useHubRecordings(load: (text: string, preservePlayback?: boolean) => boolean, setError: (error: string | null) => void, pause: () => void, enabled = true, autoRefresh = true) {
   const [files, setFiles] = useState<HubRecording[]>([]);
@@ -50,10 +50,10 @@ export function useHubRecordings(load: (text: string, preservePlayback?: boolean
       if (controller.signal.aborted || !alive.current) return;
       setFiles(next);
       if (listFailed.current) { listFailed.current = false; callbacks.current.setError(null); }
-      const file = recordingForRefresh(next, selection.current);
+      const file = next.find((item) => item.name === selection.current) ?? next[0];
       if (file) {
         if (!fileRequest.current && (!background || loaded.current?.name !== file.name || loaded.current.bytes !== file.bytes)) await open(file, background);
-      } else setBusy(false);
+      } else { selection.current = ""; setSelected(""); setBusy(false); }
     } catch (error) {
       if (!controller.signal.aborted && alive.current && !background) {
         listFailed.current = true;

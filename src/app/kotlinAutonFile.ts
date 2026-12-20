@@ -205,28 +205,22 @@ const formatKotlinPose = (
 const stripLineComment = (line: string) => line.replace(/\/\/.*$/, "");
 
 const evaluatePoseExpression = (expression: string, width = DEFAULT_ROBOT_WIDTH, length = DEFAULT_ROBOT_LENGTH) => {
-  const dimensions = {
-    WIDTH: width, LENGTH: length, HEIGHT: length,
-    HALF_WIDTH: width / 2, HALF_LENGTH: length / 2, HALF_HEIGHT: length / 2,
+  const constants: Record<string, number> = {
+    "FieldCoordinateSystem.HALF_FIELD_SIZE": FIELD_SIZE_INCHES / 2,
+    "HALF_FIELD_SIZE": FIELD_SIZE_INCHES / 2,
+    "Robot.HALF_WIDTH": width / 2,
+    "Robot.HALF_LENGTH": length / 2,
+    "Constants.WIDTH": width,
+    "Constants.LENGTH": length,
+    "Constants.HEIGHT": length,
+    "Constants.HALF_WIDTH": width / 2,
+    "Constants.HALF_LENGTH": length / 2,
+    "Constants.HALF_HEIGHT": length / 2,
   };
-  const constants = new Map([
-    ["FieldCoordinateSystem.FIELD_SIZE", FIELD_SIZE_INCHES],
-    ["FIELD_SIZE", FIELD_SIZE_INCHES],
-    ["FieldCoordinateSystem.HALF_FIELD_SIZE", FIELD_SIZE_INCHES / 2],
-    ["HALF_FIELD_SIZE", FIELD_SIZE_INCHES / 2],
-  ]);
-  for (const [name, value] of Object.entries(dimensions)) {
-    constants.set(`Constants.${name}`, value);
-    constants.set(`Robot.${name}`, value);
-  }
-
-  // Replace full Kotlin identifiers so a field or dimension name isn't replaced inside another symbol.
-  const normalizedExpression = expression.trim().replace(
-    /[A-Za-z_][A-Za-z0-9_]*(?:\s*\.\s*[A-Za-z_][A-Za-z0-9_]*)*/g,
-    name => {
-      const value = constants.get(name.replace(/\s/g, ""));
-      return value === undefined ? name : `(${value})`;
-    }
+  const normalizedExpression = Object.entries(constants).reduce(
+    (currentExpression, [constantName, value]) =>
+      currentExpression.replaceAll(constantName, String(value)),
+    expression.trim()
   );
 
   if (!/^[\d\s.+\-*/()]+$/.test(normalizedExpression)) return null;
@@ -477,7 +471,7 @@ export const parseSavedPosesKotlin = (
     coordinateRegex.lastIndex = closeParenIndex + 1;
   }
 
-  const startPoseRegex = /\bval\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*Pose\s*)?=\s*((?:Poses\s*\.\s*)?startPose)\s*\(/g;
+  const startPoseRegex = /\bval\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*Pose\s*)?=\s*startPose\s*\(/g;
   let poseMatch: RegExpExecArray | null;
   while ((poseMatch = startPoseRegex.exec(contents)) !== null) {
     const name = stripStartPosePrefix(poseMatch[1]);
@@ -507,7 +501,7 @@ export const parseSavedPosesKotlin = (
       y: vertical.value + vertical.offset * reachY,
       heading,
       start: { horizontal, vertical, facing: headingMatch[1] as NonNullable<SavedPose["start"]>["facing"] },
-      ...(suffix[1].trim() ? { source: `${poseMatch[2]}(${contents.slice(openParenIndex + 1, closeParenIndex)})${suffix[1]}` } : {}),
+      ...(suffix[1].trim() ? { source: `startPose(${contents.slice(openParenIndex + 1, closeParenIndex)})${suffix[1]}` } : {}),
     }, suffix[1]);
     startPoseRegex.lastIndex = closeParenIndex + 1;
   }

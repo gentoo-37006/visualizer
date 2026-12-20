@@ -55,17 +55,15 @@ export function TrackerApp({ assetBase = "", endpoint = "/visualizer/", preview 
     if (next === "live") replay.pause();
     setMode(next);
   }
-  const missingRecording = hub.selected !== "" && !hub.files.some(file => file.name === hub.selected);
   const sourceControl = <div className={`${styles.importExportActions} ${tracker.sourceControl}`} aria-busy={hub.busy}>
     <Select className={tracker.recordingSelect} aria-label="Hub recording" value={hub.selected} onChange={(value) => hub.select(value)} disabled={hub.files.length === 0}>
-      {hub.files.length === 0 && !missingRecording && <option value="">{hub.busy ? "Loading..." : "No recordings"}</option>}
-      {missingRecording && <option value={hub.selected}>{formatHubRecordingTimestamp(hub.selected)} (no longer on Hub)</option>}
+      {hub.files.length === 0 && <option value="">{hub.busy ? "Loading..." : "No recordings"}</option>}
       {hub.files.map((file) => <option key={file.name} value={file.name}>{`${formatHubRecordingTimestamp(file.name)} (${Math.ceil(file.bytes / 1024)} KB)`}</option>)}
     </Select>
     <button className={styles.secondaryIconButton} disabled={preview || hub.busy} onClick={() => void hub.refresh()} aria-label="Refresh Hub recordings" title="Refresh recordings">
       <RefreshIcon />
     </button>
-    {hub.selected && !missingRecording ? <a className={styles.secondaryIconButton} href={`/visualizer/recording?name=${encodeURIComponent(hub.selected)}`} download aria-label="Download recording" title="Download recording">
+    {hub.selected ? <a className={styles.secondaryIconButton} href={`/visualizer/recording?name=${encodeURIComponent(hub.selected)}`} download aria-label="Download recording" title="Download recording">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
       </svg>

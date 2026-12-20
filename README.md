@@ -227,8 +227,6 @@ While Hub Replay is visible, recording lists refresh every five seconds and on
 focus/reconnection. A growing selected recording reloads only when its size
 changes, preserving the playhead, speed, and playing/paused state. Background
 connection failures leave the loaded replay usable and are retried automatically.
-If the selected recording disappears from the Hub, the loaded replay stays open.
-Choose another file to switch; the old file is no longer downloadable.
 
 `/onboard-preview` renders the same onboard UI without telemetry or recording
 requests. Use it to check Live/Replay layouts, responsive styling, and the field
