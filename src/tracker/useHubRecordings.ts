@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listHubRecordings, readHubRecording, type HubRecording } from "./hubRecordings";
+import { listHubRecordings, readHubRecording, recordingForRefresh, type HubRecording } from "./hubRecordings";
 
 export function useHubRecordings(load: (text: string, preservePlayback?: boolean) => boolean, setError: (error: string | null) => void, pause: () => void, enabled = true, autoRefresh = true) {
   const [files, setFiles] = useState<HubRecording[]>([]);
@@ -19,15 +19,21 @@ export function useHubRecordings(load: (text: string, preservePlayback?: boolean
     fileRequest.current?.abort();
     const controller = new AbortController();
     fileRequest.current = controller;
-    selection.current = file.name;
-    setSelected(file.name);
+    // Commit the visible choice only when parsing succeeds. Keep the
+    // download URL and label paired with the replay still on screen.
     const preservePlayback = loaded.current?.name === file.name;
     if (!background || !loaded.current) setBusy(true);
-    if (!preservePlayback) callbacks.current.pause();
+
     if (!background) callbacks.current.setError(null);
     try {
       const text = await readHubRecording(file, AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]));
-      if (!controller.signal.aborted && alive.current && callbacks.current.load(text, preservePlayback)) loaded.current = file;
+      if (controller.signal.aborted || !alive.current || fileRequest.current !== controller) return;
+      if (callbacks.current.load(text, preservePlayback)) {
+        if (!preservePlayback) callbacks.current.pause();
+        loaded.current = file;
+        selection.current = file.name;
+        setSelected(file.name);
+      }
     } catch (error) {
       if (!controller.signal.aborted && alive.current && !background) callbacks.current.setError(error instanceof Error ? error.message : "Could not load Hub recording");
     } finally {
@@ -50,10 +56,10 @@ export function useHubRecordings(load: (text: string, preservePlayback?: boolean
       if (controller.signal.aborted || !alive.current) return;
       setFiles(next);
       if (listFailed.current) { listFailed.current = false; callbacks.current.setError(null); }
-      const file = next.find((item) => item.name === selection.current) ?? next[0];
+      const file = recordingForRefresh(next, selection.current);
       if (file) {
         if (!fileRequest.current && (!background || loaded.current?.name !== file.name || loaded.current.bytes !== file.bytes)) await open(file, background);
-      } else { selection.current = ""; setSelected(""); setBusy(false); }
+      } else if (!fileRequest.current) setBusy(false);
     } catch (error) {
       if (!controller.signal.aborted && alive.current && !background) {
         listFailed.current = true;
@@ -95,6 +101,9 @@ export function useHubRecordings(load: (text: string, preservePlayback?: boolean
   }, [autoRefresh, enabled, refresh]);
   return { files, selected, busy: enabled && busy, refresh, select: (name: string) => {
     const file = files.find((item) => item.name === name);
-    if (file) void open(file);
+    if (file) {
+      listRequest.current?.abort();
+      void open(file);
+    }
   } };
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatHubRecordingTimestamp, hubRecordingTimestamp, listHubRecordings, readHubRecording } from "./hubRecordings";
+import { formatHubRecordingTimestamp, hubRecordingTimestamp, listHubRecordings, readHubRecording, recordingForRefresh } from "./hubRecordings";
 import { MAX_RECORDING_BYTES } from "./replay";
 
 const file = { name: "1234-abcdef.jsonl", bytes: 100 };
@@ -50,4 +50,30 @@ describe("Hub recording transport", () => {
     await expect(listHubRecordings(signal)).rejects.toThrow("Could not list");
     await expect(readHubRecording(file, signal)).rejects.toThrow("Could not load");
   });
+});
+
+describe("Hub replay selection during refresh", () => {
+  const newest = { name: "5678-fedcba.jsonl", bytes: 200 };
+  it("opens the first recording only until a recording is selected", () => {
+    expect(recordingForRefresh([newest, file], "")).toBe(newest);
+    expect(recordingForRefresh([newest, file], file.name)).toBe(file);
+    expect(recordingForRefresh([], "")).toBeUndefined();
+  });
+
+  it("keeps the local replay if the selected recording disappears from the Hub", () => {
+    expect(recordingForRefresh([newest], file.name)).toBeUndefined();
+    expect(recordingForRefresh([], file.name)).toBeUndefined();
+  });
+
+  it("can refresh the same recording if it reappears or grows", () => {
+    const updated = { ...file, bytes: 300 };
+    expect(recordingForRefresh([newest, updated], file.name)).toBe(updated);
+  });
+});
+
+it("rejects ambiguous Hub names and impossible timestamps", async () => {
+  vi.stubGlobal("fetch",vi.fn().mockResolvedValue(Response.json([file,file])));
+  await expect(listHubRecordings(signal)).rejects.toThrow("Invalid");
+  expect(hubRecordingTimestamp("9999999999999999999-abc.jsonl")).toBeNaN();
+  await expect(readHubRecording({...file,name:"../unsafe"},signal)).rejects.toThrow("Invalid");
 });

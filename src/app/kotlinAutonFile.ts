@@ -205,32 +205,65 @@ const formatKotlinPose = (
 const stripLineComment = (line: string) => line.replace(/\/\/.*$/, "");
 
 const evaluatePoseExpression = (expression: string, width = DEFAULT_ROBOT_WIDTH, length = DEFAULT_ROBOT_LENGTH) => {
-  const constants: Record<string, number> = {
-    "FieldCoordinateSystem.HALF_FIELD_SIZE": FIELD_SIZE_INCHES / 2,
-    "HALF_FIELD_SIZE": FIELD_SIZE_INCHES / 2,
-    "Robot.HALF_WIDTH": width / 2,
-    "Robot.HALF_LENGTH": length / 2,
-    "Constants.WIDTH": width,
-    "Constants.LENGTH": length,
-    "Constants.HEIGHT": length,
-    "Constants.HALF_WIDTH": width / 2,
-    "Constants.HALF_LENGTH": length / 2,
-    "Constants.HALF_HEIGHT": length / 2,
+  const dimensions = {
+    WIDTH: width, LENGTH: length, HEIGHT: length,
+    HALF_WIDTH: width / 2, HALF_LENGTH: length / 2, HALF_HEIGHT: length / 2,
   };
-  const normalizedExpression = Object.entries(constants).reduce(
-    (currentExpression, [constantName, value]) =>
-      currentExpression.replaceAll(constantName, String(value)),
-    expression.trim()
-  );
-
-  if (!/^[\d\s.+\-*/()]+$/.test(normalizedExpression)) return null;
-
-  try {
-    const value = Function(`"use strict"; return (${normalizedExpression});`)();
-    return typeof value === "number" && Number.isFinite(value) ? value : null;
-  } catch {
-    return null;
+  const constants = new Map([
+    ["FieldCoordinateSystem.FIELD_SIZE", FIELD_SIZE_INCHES],
+    ["FIELD_SIZE", FIELD_SIZE_INCHES],
+    ["FieldCoordinateSystem.HALF_FIELD_SIZE", FIELD_SIZE_INCHES / 2],
+    ["HALF_FIELD_SIZE", FIELD_SIZE_INCHES / 2],
+  ]);
+  for (const [name, value] of Object.entries(dimensions)) {
+    constants.set(`Constants.${name}`, value);
+    constants.set(`Robot.${name}`, value);
   }
+
+  // Parse a bounded arithmetic grammar, never JavaScript. Consume every character
+  // so unknown Kotlin symbols cannot quietly become partial coordinates.
+  if (!expression || expression.length > 2048) return null;
+  const token = /\s*(?:(\d+(?:\.\d*)?|\.\d+)(?:[eE]([+-]?\d+))?[fFdD]?|([A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*)|([-+*/()]))/y;
+  const source = expression.trim();
+  const tokens: (number | string)[] = [];
+  while (token.lastIndex < source.length) {
+    const match = token.exec(source);
+    if (!match || tokens.length >= 256) return null;
+    if (match[1]) tokens.push(Number(match[1] + (match[2] ? "e" + match[2] : "")));
+    else if (match[3]) {
+      const value = constants.get(match[3].replace(/\s/g, ""));
+      if (value === undefined) return null;
+      tokens.push(value);
+    } else tokens.push(match[4]);
+  }
+  let at = 0;
+  const atom = (): number => {
+    const part = tokens[at++];
+    if (typeof part === "number") return part;
+    if (part === "-" || part === "+") return (part === "-" ? -1 : 1) * atom();
+    if (part !== "(") return NaN;
+    const value = sum();
+    return tokens[at++] === ")" ? value : NaN;
+  };
+  const product = (): number => {
+    let n = atom();
+    while (tokens[at] === "*" || tokens[at] === "/") {
+      const operator = tokens[at++];
+      const rhs = atom();
+      n = operator === "*" ? n * rhs : n / rhs;
+      if (!Number.isFinite(n)) return NaN;
+    }
+    return n;
+  };
+  const sum = (): number => {
+    let n = product();
+    while (tokens[at] === "+" || tokens[at] === "-") {
+      n += (tokens[at++] === "+" ? 1 : -1) * product();
+    }
+    return n;
+  };
+  const value = sum();
+  return at === tokens.length && Number.isFinite(value) ? value : null;
 };
 
 const parseChainedMethodValue = (contents: string, name: string) => {
@@ -471,7 +504,7 @@ export const parseSavedPosesKotlin = (
     coordinateRegex.lastIndex = closeParenIndex + 1;
   }
 
-  const startPoseRegex = /\bval\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*Pose\s*)?=\s*startPose\s*\(/g;
+  const startPoseRegex = /\bval\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::\s*Pose\s*)?=\s*((?:Poses\s*\.\s*)?startPose)\s*\(/g;
   let poseMatch: RegExpExecArray | null;
   while ((poseMatch = startPoseRegex.exec(contents)) !== null) {
     const name = stripStartPosePrefix(poseMatch[1]);
@@ -501,7 +534,7 @@ export const parseSavedPosesKotlin = (
       y: vertical.value + vertical.offset * reachY,
       heading,
       start: { horizontal, vertical, facing: headingMatch[1] as NonNullable<SavedPose["start"]>["facing"] },
-      ...(suffix[1].trim() ? { source: `startPose(${contents.slice(openParenIndex + 1, closeParenIndex)})${suffix[1]}` } : {}),
+      ...(suffix[1].trim() || poseMatch[2].includes(".") ? { source: `${poseMatch[2]}(${contents.slice(openParenIndex + 1, closeParenIndex)})${suffix[1]}` } : {}),
     }, suffix[1]);
     startPoseRegex.lastIndex = closeParenIndex + 1;
   }
