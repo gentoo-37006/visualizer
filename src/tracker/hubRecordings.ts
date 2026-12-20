@@ -1,6 +1,12 @@
 import { MAX_RECORDING_BYTES } from "./replay";
 
 export type HubRecording = { name: string; bytes: number };
+
+export function recordingForRefresh(files: HubRecording[], selected: string): HubRecording | undefined {
+  // A refresh can update the selected file, but only the first load may pick a different one.
+  return selected ? files.find(file => file.name === selected) : files[0];
+}
+
 const recordingName = /^(?:\d+|\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}Z)-[a-f\d-]+\.jsonl$/i;
 
 export function hubRecordingTimestamp(name: string): number {

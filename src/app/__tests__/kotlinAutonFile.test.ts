@@ -384,6 +384,31 @@ object Poses {
     ]);
   });
 
+  it("imports qualified startPose calls using full field and robot dimensions", () => {
+    const poses = parseSavedPosesKotlin(`
+val START_RETURN = Poses.startPose(
+    Horizontal(FieldCoordinateSystem.FIELD_SIZE - HALF_FIELD_SIZE, Offset.NEG),
+    Vertical(-FIELD_SIZE / 2 + Robot.WIDTH / 2, Offset.POS),
+    Heading.WEST,
+).mirrorY()
+`, { width: 18, length: 20 });
+
+    expect(poses).toHaveLength(1);
+    expect(poses[0]).toMatchObject({ name: "RETURN", x: -60.675, y: -52.675, heading: 90 });
+    expect(serializeSavedPosesKotlin(poses)).toContain("Poses.startPose(");
+    expect(serializeSavedPosesKotlin(poses)).toContain(".mirrorY()");
+  });
+
+  it("recognizes full field and robot constants as whole identifiers only", () => {
+    const poses = parseSavedPosesKotlin(`
+val START_OFFSET = Pose(FIELD_SIZE - 2 * HALF_FIELD_SIZE + Robot.LENGTH, -Robot.HEIGHT)
+val START_UNKNOWN = Pose(Aliases.FIELD_SIZE, 0.0)
+val START_UNKNOWN_SUFFIX = Pose(FIELD_SIZE_INCHES, 0.0)
+`, { width: 18, length: 20 });
+
+    expect(poses).toMatchObject([{ name: "START_OFFSET", x: 20, y: -20, heading: 0 }]);
+  });
+
   it("recognizes startPose declarations without requiring a START name", () => {
     const poses = parseSavedPosesKotlin(
       `val audienceSide: Pose = startPose(
