@@ -12,6 +12,7 @@ export type PoseSnapshot = {
   robot: RobotSize | null;
   path?: FollowedPath | null;
   pathT?: number;
+  states?: Record<string, unknown>;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;

@@ -50,6 +50,8 @@ export function TrackerApp({ assetBase = "", endpoint = "/visualizer/", preview 
   const livePath = live.snapshot?.active ? live.snapshot.path : null;
   const paths = mode === "live" ? (livePath ? [livePath] : []) : replay.paths;
   const stale = mode === "live" && (live.status === "Stale" || live.status === "Disconnected" || live.ageMs === null || live.ageMs > 1000);
+  const actions = mode === "replay" ? replay.sample?.states.actions
+    : live.snapshot?.active && !stale ? live.snapshot.states?.actions : undefined;
   const viewport = { ...fieldSize, padding: POINT_RADIUS, border: FIELD_BORDER_WIDTH };
   function changeMode(next: "live" | "replay") {
     if (next === "live") replay.pause();
@@ -91,7 +93,10 @@ export function TrackerApp({ assetBase = "", endpoint = "/visualizer/", preview 
         {fieldSize.width > 0 && <>
           {showPaths && <PathLayer paths={followedFieldPaths(paths)} viewport={viewport} showEndpoints />}
           {showTrail && <TrailLayer poses={trail} viewport={viewport} />}
-          {pose && robot && <g opacity={stale ? 0.4 : 1}><RobotLayer pose={pose} size={robot} viewport={viewport} image={`${assetBase}/robot.png`} /></g>}
+          {pose && robot && <g opacity={stale ? 0.4 : 1}>
+            <RobotLayer key={mode === "live" ? live.snapshot?.sessionId : hub.selected}
+              pose={pose} size={robot} viewport={viewport} image={`${assetBase}/robot.png`} actions={actions} />
+          </g>}
         </>}
       </FieldViewport>
     </div>

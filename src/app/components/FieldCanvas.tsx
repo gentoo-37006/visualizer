@@ -33,7 +33,7 @@ type FieldCanvasProps = {
   onPointerUp: (event: ReactPointerEvent<SVGSVGElement>) => void;
   onPointerLeave: () => void;
   onClick: (event: ReactMouseEvent<SVGSVGElement>) => void;
-  recordingView?: { pose: FieldPose | null; robot: RobotSize; trail: FieldPose[]; showTrail: boolean; paths: FollowedPath[]; showPaths: boolean };
+  recordingView?: { pose: FieldPose | null; robot: RobotSize; actions?: unknown; trail: FieldPose[]; showTrail: boolean; paths: FollowedPath[]; showPaths: boolean };
 };
 
 export function FieldCanvas({ fieldRef, svgRef, fieldImageSrc, fieldSize, points, hoverTarget, isDragging, hasMeasuredField, robotSize, playbackPose, isRobotOutOfBounds, areControlPointsHidden, isPointVisible, onPointerDown, onPointerMove, onPointerUp, onPointerLeave, onClick, recordingView }: FieldCanvasProps) {
@@ -62,7 +62,7 @@ export function FieldCanvas({ fieldRef, svgRef, fieldImageSrc, fieldSize, points
         <PathLayer paths={recordingView ? (recordingView.showPaths ? followedFieldPaths(recordingView.paths) : []) : paths} viewport={viewport} showEndpoints={!!recordingView} />
         {recordingView ? <>
           {recordingView.showTrail && <TrailLayer poses={recordingView.trail} viewport={viewport} />}
-          {hasMeasuredField && recordingView.pose && <RobotLayer pose={recordingView.pose} size={recordingView.robot} viewport={viewport} image="/robot.png" />}
+          {hasMeasuredField && recordingView.pose && <RobotLayer pose={recordingView.pose} size={recordingView.robot} viewport={viewport} image="/robot.png" actions={recordingView.actions} />}
         </> : <>
           {hasMeasuredField && <RobotLayer pose={{ ...toFieldCoords(playbackPose.nx, playbackPose.ny), heading: playbackPose.heading }} size={robotSize} viewport={viewport} image="/robot.png" outOfBounds={isRobotOutOfBounds} />}
           <PlannerHandles pathGeometry={geometry} points={points} fieldSize={fieldSize} hoverTarget={hoverTarget} hasMeasuredField={hasMeasuredField} areControlPointsHidden={areControlPointsHidden} isPointVisible={isPointVisible} />

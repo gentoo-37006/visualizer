@@ -1701,6 +1701,7 @@ export default function PathPlannerPage() {
         onClick={handleFieldClick}
         recordingView={applicationMode === "recording" ? {
           pose: replay.pose,
+          actions: replay.sample?.states.actions,
           robot: replay.recording?.robot ?? robotConstants,
           trail: replay.trail,
           showTrail: showRecordingTrail,
