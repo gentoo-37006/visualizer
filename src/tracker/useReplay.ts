@@ -44,14 +44,8 @@ export function useReplay(active: boolean, persistUpload = false) {
   const sample = recording?.samples[index];
   const paths = useMemo(() => recording?.paths.filter(path => path.timeMs <= timeMs) ?? [], [recording, timeMs]);
   const pathProgress = parsePathProgress(sample?.states.motionPath);
-  const pose = recording ? replayPose(recording.samples, timeMs) : null;
-  const trail = useMemo(() => {
-    if (!recording) return [];
-    const trail = replayTrail(recording, index, timeMs);
-    const tip = replayPose(recording.samples, timeMs);
-    if (tip && timeMs > (recording.samples[index]?.timeMs ?? timeMs)) trail.push(tip);
-    return trail;
-  }, [recording, index, timeMs]);
+  const pose = useMemo(() => recording ? replayPose(recording.samples, timeMs) : null, [recording, timeMs]);
+  const trail = useMemo(() => recording ? replayTrail(recording, timeMs, pose) : [], [recording, timeMs, pose]);
   function load(text: string, preservePlayback = false) {
     loadGeneration.current += 1;
     try {

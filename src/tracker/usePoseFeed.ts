@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { appendTrail, getFeedStatus, parsePoseSnapshot, type PoseSnapshot, type TrailSample } from "./telemetry";
+import { appendTrail, getFeedStatus, parsePoseSnapshot, type PoseSnapshot } from "./telemetry";
+import type { TrailPoint } from "../field/trail";
 
 export function usePoseFeed(endpoint: string, paused: boolean) {
   const [snapshot, setSnapshot] = useState<PoseSnapshot | null>(null);
-  const [trail, setTrail] = useState<TrailSample[]>([]);
+  const [trail, setTrail] = useState<TrailPoint[]>([]);
   const [receivedAt, setReceivedAt] = useState(0);
   const [now, setNow] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -31,7 +32,7 @@ export function usePoseFeed(endpoint: string, paused: boolean) {
         const time = performance.now();
         const sessionChanged = next.sessionId !== previous.current?.sessionId;
         if (sessionChanged || next.sequence !== previous.current?.sequence) {
-          setTrail((current) => appendTrail(sessionChanged ? [] : current, next, time));
+          setTrail((current) => appendTrail(sessionChanged ? [] : current, next));
         }
         previous.current = next;
         setSnapshot(next);

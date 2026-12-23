@@ -1,3 +1,4 @@
+import { visibleTrail, type TrailPoint } from "../field/trail";
 import type { FieldPose, RobotSize } from "../field/geometry";
 import { parseFollowedPath, type FollowedPath } from "./followedPaths";
 
@@ -43,11 +44,9 @@ export function getFeedStatus(snapshot: PoseSnapshot | null, receivedAt: number,
   return "Live";
 }
 
-export type TrailSample = FieldPose & { receivedAt: number };
-export function appendTrail(trail: TrailSample[], snapshot: PoseSnapshot, receivedAt: number): TrailSample[] {
-  const recent = trail.filter((sample) => receivedAt - sample.receivedAt <= 30_000);
-  if (!snapshot.active || !snapshot.pose || snapshot.ageMs === null || snapshot.ageMs > 1000) return recent;
-  const last = recent[recent.length - 1];
-  if (last && last.x === snapshot.pose.x && last.y === snapshot.pose.y) return recent;
-  return [...recent, { ...snapshot.pose, receivedAt }].slice(-600);
+export function appendTrail(trail: TrailPoint[], snapshot: PoseSnapshot): TrailPoint[] {
+  if (!snapshot.active || !snapshot.pose || snapshot.ageMs === null || snapshot.ageMs > 1000) return trail;
+  const last = trail.at(-1);
+  if (last && last.x === snapshot.pose.x && last.y === snapshot.pose.y) return trail;
+  return visibleTrail(trail, trail.length - 1, snapshot.pose);
 }

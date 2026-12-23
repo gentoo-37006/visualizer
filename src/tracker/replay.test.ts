@@ -67,11 +67,19 @@ describe("recording replay", () => {
     expect(sampleIndex(log.samples, 50)).toBe(2);
     expect(sampleIndex(log.samples, 100)).toBe(2);
   });
-  it("keeps missing poses missing and limits trails to recent samples", () => {
+  it("clips at the interpolated position and restores the trail on rewind", () => {
+    const log = parseRecording(encode(header, sample(0, { x: -50, y: 0, heading: 0 }),
+      sample(500, { x: 50, y: 0, heading: 0 }),
+      sample(1000, { x: -50, y: 0, heading: 0 }), end));
+    expect(replayTrail(log, 800)[0]).toEqual({ x: -34, y: 0, distance: 16 });
+    expect(replayTrail(log, 500)[0].distance).toBe(0);
+  });
+
+  it("keeps missing poses missing and retains old trail points while stopped", () => {
     const log = parseRecording(encode(header, sample(0), sample(100, null), sample(31000), end));
     expect(recordedPose(null)).toBe(null);
     expect(recordedPose({ x: Infinity, y: 0, heading: 0 })).toBe(null);
-    expect(replayTrail(log, 2, 31000)).toHaveLength(1);
-    expect(replayTrail(log, -1, 0)).toEqual([]);
+    expect(replayTrail(log, 31000)).toHaveLength(1);
+    expect(replayTrail(log, -1)).toEqual([]);
   });
 });

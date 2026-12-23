@@ -34,14 +34,19 @@ describe("live telemetry", () => {
     expect(getFeedStatus(snapshot, 100, 100, false, true)).toBe("Paused");
   });
 
-  it("keeps a bounded recent trail without recording idle or duplicate samples", () => {
-    const trail = appendTrail([], snapshot, 0);
+  it("keeps the trail during idle, stale or duplicate samples", () => {
+    const trail = appendTrail([], snapshot);
     expect(trail).toHaveLength(1);
-    expect(appendTrail(trail, snapshot, 50)).toHaveLength(1);
-    expect(appendTrail(trail, { ...snapshot, active: false }, 100)).toHaveLength(1);
-    expect(appendTrail(trail, { ...snapshot, pose: null }, 100)).toHaveLength(1);
-    expect(appendTrail(trail, { ...snapshot, ageMs: 1100 }, 31_000)).toEqual([]);
-    const many = Array.from({ length: 600 }, (_, x) => ({ x, y: 0, heading: 0, receivedAt: 100 }));
-    expect(appendTrail(many, snapshot, 200)).toHaveLength(600);
+    expect(appendTrail(trail, snapshot)).toBe(trail);
+    expect(appendTrail(trail, { ...snapshot, active: false })).toBe(trail);
+    expect(appendTrail(trail, { ...snapshot, pose: null })).toBe(trail);
+    expect(appendTrail(trail, { ...snapshot, ageMs: 1100 })).toBe(trail);
+  });
+
+  it("clips by distance around a turn, independent of sample count", () => {
+    const many = Array.from({ length: 601 }, (_, i) => ({ x: i / 10 - 36, y: 48, distance: i / 10 }));
+    const trail = appendTrail(many, snapshot);
+    expect(trail[0]).toEqual({ x: -24, y: 48, distance: 12 });
+    expect(trail.at(-1)?.distance).toBe(156);
   });
 });

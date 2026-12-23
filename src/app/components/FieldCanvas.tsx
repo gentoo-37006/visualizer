@@ -9,6 +9,7 @@ import { FieldViewport } from "../../field/FieldViewport";
 import { PathLayer } from "../../field/PathLayer";
 import { RobotLayer } from "../../field/RobotLayer";
 import { TrailLayer } from "../../field/TrailLayer";
+import type { TrailPoint } from "../../field/trail";
 import { followedFieldPaths, type FollowedPath } from "../../tracker/followedPaths";
 import type { FieldPath, FieldPose, RobotSize } from "../../field/geometry";
 import { PlannerHandles } from "./PlannerHandles";
@@ -33,7 +34,7 @@ type FieldCanvasProps = {
   onPointerUp: (event: ReactPointerEvent<SVGSVGElement>) => void;
   onPointerLeave: () => void;
   onClick: (event: ReactMouseEvent<SVGSVGElement>) => void;
-  recordingView?: { pose: FieldPose | null; robot: RobotSize; actions?: unknown; trail: FieldPose[]; showTrail: boolean; paths: FollowedPath[]; showPaths: boolean };
+  recordingView?: { pose: FieldPose | null; robot: RobotSize; actions?: unknown; trail: TrailPoint[]; showTrail: boolean; paths: FollowedPath[]; showPaths: boolean };
 };
 
 export function FieldCanvas({ fieldRef, svgRef, fieldImageSrc, fieldSize, points, hoverTarget, isDragging, hasMeasuredField, robotSize, playbackPose, isRobotOutOfBounds, areControlPointsHidden, isPointVisible, onPointerDown, onPointerMove, onPointerUp, onPointerLeave, onClick, recordingView }: FieldCanvasProps) {

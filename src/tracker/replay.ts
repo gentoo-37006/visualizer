@@ -1,3 +1,4 @@
+import { nextPoint, visibleTrail, type TrailPoint } from "../field/trail";
 import type { FieldPose, RobotSize } from "../field/geometry";
 import { parseFollowedPath, type RecordedPath } from "./followedPaths";
 
@@ -6,6 +7,7 @@ export type Recording = {
   opMode: string; robot: RobotSize; states: string[]; samples: RecordedSample[];
   durationMs: number; incomplete: boolean; droppedSamples: number; sizeLimitReached: boolean;
   paths: RecordedPath[];
+  trail: (TrailPoint & { timeMs: number })[];
   startedAt?: number;
 };
 export const MAX_RECORDING_BYTES = 32 * 1024 * 1024;
@@ -44,6 +46,7 @@ export function parseRecording(text: string): Recording {
       !header.states.every((s) => typeof s === "string" && s.length > 0) || new Set(header.states).size !== header.states.length)
     throw new Error("Unsupported recording header");
   const samples: RecordedSample[] = [];
+  const trail: Recording["trail"] = [];
   const paths: RecordedPath[] = [];
   let lastTime = 0;
   let ended = false, droppedSamples = 0, sizeLimitReached = false;
@@ -69,15 +72,18 @@ export function parseRecording(text: string): Recording {
         !record(value.states) || !record(value.errors) || !Object.values(value.errors).every((e) => typeof e === "string"))
       throw new Error("Invalid recording sample");
     samples.push(value as unknown as RecordedSample);
+    const pose = recordedPose(value.states.pose);
+    const point = pose && nextPoint(trail.at(-1), pose);
+    if (point) trail.push({ ...point, timeMs: value.timeMs });
     if (samples.length > 100_000) throw new Error("Too many recording samples");
   }
   if (!samples.length) throw new Error("Recording has no samples");
   return { opMode: header.opMode, robot: header.robot as RobotSize, states: header.states as string[], samples,
-    paths, startedAt: finite(header.startedAt) && Math.abs(header.startedAt) <= 8.64e15 ? header.startedAt : undefined,
+    paths, trail, startedAt: finite(header.startedAt) && Math.abs(header.startedAt) <= 8.64e15 ? header.startedAt : undefined,
     durationMs: lastTime, incomplete: !ended, droppedSamples, sizeLimitReached };
 }
 
-export function sampleIndex(samples: RecordedSample[], timeMs: number): number {
+export function sampleIndex(samples: { timeMs: number }[], timeMs: number): number {
   let lo = 0, hi = samples.length;
   while (lo < hi) { const mid = (lo + hi) >>> 1; if (samples[mid].timeMs <= timeMs) lo = mid + 1; else hi = mid; }
   return lo - 1;
@@ -100,13 +106,6 @@ export function replayPose(samples: RecordedSample[], timeMs: number): FieldPose
   };
 }
 
-export function replayTrail(recording: Recording, index: number, timeMs: number): FieldPose[] {
-  const trail: FieldPose[] = [];
-  for (let i = Math.max(0, index - 599); i <= index; i++) {
-    const sample = recording.samples[i];
-    if (timeMs - sample.timeMs > 30_000) continue;
-    const pose = recordedPose(sample.states.pose);
-    if (pose) trail.push(pose);
-  }
-  return trail;
+export function replayTrail(recording: Recording, timeMs: number, pose = replayPose(recording.samples, timeMs)) {
+  return visibleTrail(recording.trail, sampleIndex(recording.trail, timeMs), pose);
 }
