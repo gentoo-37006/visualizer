@@ -93,8 +93,13 @@ export type PlannerHistoryState = {
 export type PersistedPlannerDraft = PlannerSnapshot & Partial<PlannerHistoryState>;
 
 export type SimulationParameters = {
+  maxForwardVelocity: number;
+  maxStrafeVelocity: number;
   translationalAcceleration: number;
+  translationalDeceleration: number;
+  maxAngularVelocity: number;
   angularAcceleration: number;
+  angularDeceleration: number;
 };
 
 export type DragTarget =

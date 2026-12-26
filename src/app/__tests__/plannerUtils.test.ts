@@ -4,6 +4,7 @@ import {
   createForwardPathSegment,
   createCubicSplineSegments,
   createSplinePath,
+  draggedControlOffset,
   evaluateCubicSplineSegment,
   getPreviousPathEndHeading,
   isKotlinIdentifierDraft,
@@ -233,27 +234,38 @@ describe("mixed path segments", () => {
     expect(resolved[1].control1?.y).toBeCloseTo(0.35, 10);
   });
 
-  it("locks a spline's joining control to the exact tangent of a preceding line", () => {
-    const resolved = resolvePathSegments(
-      { nx: 0, ny: 0 },
-      [
-        { id: "line", nx: 0.6, ny: 0.3, pathGeometry: "linear" },
-        {
-          id: "spline",
-          nx: 0.9,
-          ny: 0.8,
-          pathGeometry: "spline",
-          startControlOffsetNx: -0.4,
-          startControlOffsetNy: 0.5,
-        },
-      ]
-    );
-
-    expect(resolved[1].control1?.x).toBeCloseTo(0.8, 10);
-    expect(resolved[1].control1?.y).toBeCloseTo(0.4, 10);
+  it("projects a start handle onto the preceding line and preserves its length when the line rotates", () => {
+    const start = { nx: 0, ny: 0 };
+    const line = { id: "line", nx: 0.4, ny: 0.2, pathGeometry: "linear" as const };
+    const spline = { id: "spline", nx: 0.9, ny: 0.8, pathGeometry: "spline" as const };
+    const resolved = resolvePathSegments(start, [line, spline]);
+    const offset = draggedControlOffset(resolved, 1, "start", { x: 0.5, y: 0.5 });
+    expect(offset.x).toBeCloseTo(0.2);
+    expect(offset.y).toBeCloseTo(0.1);
+    const rotated = resolvePathSegments({ nx: 0.4, ny: 0 }, [
+      line, { ...spline, startControlOffsetNx: offset.x, startControlOffsetNy: offset.y },
+    ]);
+    expect(rotated[1].control1?.x).toBeCloseTo(0.4);
+    expect(rotated[1].control1?.y).toBeCloseTo(0.2 + Math.hypot(0.2, 0.1));
   });
 
-  it("locks a spline's ending control to the exact tangent of a following line", () => {
+  it("slides an ending handle along the following line without crossing the join", () => {
+    const start = { nx: 0, ny: 0 };
+    const spline = { id: "spline", nx: 0.5, ny: 0.5, pathGeometry: "spline" as const };
+    const line = { id: "line", nx: 0.8, ny: 0.5, pathGeometry: "linear" as const };
+    const resolved = resolvePathSegments(start, [spline, line]);
+    const offset = draggedControlOffset(resolved, 0, "end", { x: 0.25, y: 0.1 });
+    const edited = resolvePathSegments(start, [
+      { ...spline, endControlOffsetNx: offset.x, endControlOffsetNy: offset.y }, line,
+    ]);
+    expect(edited[0].control2).toEqual({ x: 0.25, y: 0.5 });
+    const past = draggedControlOffset(edited, 0, "end", { x: 0.7, y: 0.6 });
+    expect(past.x).toBeGreaterThan(0);
+    expect(past.x).toBeLessThan(0.01);
+    expect(past.y).toBe(0);
+  });
+
+  it("defaults to one third of the line length when no spline handle was set", () => {
     const resolved = resolvePathSegments(
       { nx: 0, ny: 0 },
       [

@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   AUTON_DRAFT_STORAGE_KEY,
+  DEFAULT_SIMULATION_PARAMETERS,
+  ROBOT_CONSTANTS_STORAGE_KEY,
+  SIMULATION_PARAMETERS_STORAGE_KEY,
+  loadRobotDimensions,
+  loadSimulationParameters,
   MAX_HISTORY_DEPTH,
   limitHistoryDepth,
   loadAutonDraft,
@@ -33,6 +38,23 @@ beforeEach(() => {
     configurable: true,
     writable: true,
   });
+});
+
+it("migrates robot speeds and accelerations without preserving controller gains", () => {
+  window.localStorage.setItem(ROBOT_CONSTANTS_STORAGE_KEY, JSON.stringify({
+    width: 17, length: 15, maxAchievableForwardVelocity: 62, maxAchievableStrafeVelocity: 50, headingFeedback: 5,
+  }));
+  window.localStorage.setItem(SIMULATION_PARAMETERS_STORAGE_KEY, JSON.stringify({
+    angularAcceleration: 400, translationalAcceleration: 52, angularDeceleration: -1,
+  }));
+  expect(loadRobotDimensions()).toEqual({ width: 17, length: 15 });
+  expect(loadSimulationParameters()).toEqual({
+    ...DEFAULT_SIMULATION_PARAMETERS, maxForwardVelocity: 62, maxStrafeVelocity: 50,
+    angularAcceleration: 400, translationalAcceleration: 52,
+  });
+  const manual = { ...DEFAULT_SIMULATION_PARAMETERS, maxForwardVelocity: 48, maxAngularVelocity: 290 };
+  window.localStorage.setItem(SIMULATION_PARAMETERS_STORAGE_KEY, JSON.stringify(manual));
+  expect(loadSimulationParameters()).toEqual(manual);
 });
 
 const store = (value: unknown) =>

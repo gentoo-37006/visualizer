@@ -1,6 +1,6 @@
 import { ControlMarker, PointMarker, SplineGuides } from "../../field/PointMarker";
 import type { DragTarget, FieldSize, Point } from "../plannerTypes";
-import { getPathSegments, isSameTarget, isSegmentControlLockedByLinearNeighbor, resolvePathSegments, toSvgPixelCoords } from "../plannerUtils";
+import { isSameTarget, resolvePathSegments, toSvgPixelCoords } from "../plannerUtils";
 
 type Props = {
   pathGeometry: { point: Point; pathIndex: number; resolved: ReturnType<typeof resolvePathSegments> }[];
@@ -36,12 +36,9 @@ export function PlannerHandles({ pathGeometry, points, fieldSize, hoverTarget, h
                 const endpointHovered = isSameTarget(hoverTarget, { kind: "segmentEnd", pathIndex, segmentIndex }) && !point.locked;
                 const control1 = segment.control1 ? toSvgPixelCoords(segment.control1.x, segment.control1.y, fieldSize) : null;
                 const control2 = segment.control2 ? toSvgPixelCoords(segment.control2.x, segment.control2.y, fieldSize) : null;
-                const segments = getPathSegments(point);
-                const control1Locked = isSegmentControlLockedByLinearNeighbor(segments, segmentIndex, "start");
-                const control2Locked = isSegmentControlLockedByLinearNeighbor(segments, segmentIndex, "end");
                 const control1Hovered = isSameTarget(hoverTarget, { kind: "segmentControl", pathIndex, segmentIndex, control: "start" }) && !point.locked;
                 const control2Hovered = isSameTarget(hoverTarget, { kind: "segmentControl", pathIndex, segmentIndex, control: "end" }) && !point.locked;
-                return <g key={`segment-${segment.segment.id}`}>{!areControlPointsHidden && control1 && <ControlMarker x={control1.x} y={control1.y} color={point.color} hovered={control1Hovered} locked={control1Locked} />}{!areControlPointsHidden && control2 && <ControlMarker x={control2.x} y={control2.y} color={point.color} hovered={control2Hovered} locked={control2Locked} />}<PointMarker x={end.x} y={end.y} color={point.color} hovered={endpointHovered} label={segmentIndex + 1} /></g>;
+                return <g key={`segment-${segment.segment.id}`}>{!areControlPointsHidden && control1 && <ControlMarker x={control1.x} y={control1.y} color={point.color} hovered={control1Hovered} locked={point.locked} />}{!areControlPointsHidden && control2 && <ControlMarker x={control2.x} y={control2.y} color={point.color} hovered={control2Hovered} locked={point.locked} />}<PointMarker x={end.x} y={end.y} color={point.color} hovered={endpointHovered} label={segmentIndex + 1} /></g>;
               })}
             </g>
           ))}

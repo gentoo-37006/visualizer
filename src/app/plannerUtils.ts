@@ -177,6 +177,17 @@ export const applyPathSegments = (point: Point, segments: PathSegmentGeometry[])
   };
 };
 
+// The line sets the tangent direction. Only the spline owns the handle length.
+const lineJoinOffset = (start: SplinePoint, end: SplinePoint, x?: number, y?: number) => {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 1e-9) return { x: x ?? 0, y: y ?? 0 };
+  const handleLength = x !== undefined && y !== undefined ? Math.hypot(x, y) : 0;
+  const scale = handleLength > 0 ? handleLength / length : 1 / 3;
+  return { x: dx * scale, y: dy * scale };
+};
+
 export const resolvePathSegments = (
   start: Pick<Point, "nx" | "ny">,
   segments: PathSegmentGeometry[]
@@ -191,10 +202,10 @@ export const resolvePathSegments = (
     const join = anchors[index + 1];
     const nextAnchor = anchors[index + 2];
     if (leftSegment.pathGeometry === "linear") {
-      return { x: (join.x - previousAnchor.x) / 3, y: (join.y - previousAnchor.y) / 3 };
+      return lineJoinOffset(previousAnchor, join, rightSegment.startControlOffsetNx, rightSegment.startControlOffsetNy);
     }
     if (rightSegment.pathGeometry === "linear") {
-      return { x: (nextAnchor.x - join.x) / 3, y: (nextAnchor.y - join.y) / 3 };
+      return lineJoinOffset(join, nextAnchor, leftSegment.endControlOffsetNx, leftSegment.endControlOffsetNy);
     }
     return {
       x: leftSegment.endControlOffsetNx
@@ -341,13 +352,26 @@ export const createForwardPathSegment = (
   };
 };
 
-export const isSegmentControlLockedByLinearNeighbor = (
-  segments: PathSegmentGeometry[],
-  segmentIndex: number,
-  control: "start" | "end"
-) => control === "start"
-  ? segments[segmentIndex - 1]?.pathGeometry === "linear"
-  : segments[segmentIndex + 1]?.pathGeometry === "linear";
+export const draggedControlOffset = (
+  segments: ResolvedPathSegment[],
+  index: number,
+  control: "start" | "end",
+  pointer: SplinePoint
+) => {
+  const { start, end } = segments[index];
+  const x = control === "start" ? pointer.x - start.x : end.x - pointer.x;
+  const y = control === "start" ? pointer.y - start.y : end.y - pointer.y;
+  const line = segments[control === "start" ? index - 1 : index + 1];
+  if (line?.segment.pathGeometry !== "linear") return { x, y };
+
+  const dx = line.end.x - line.start.x;
+  const dy = line.end.y - line.start.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 1e-9) return { x, y };
+  // Project onto the forward ray and keep a nonzero tangent after Kotlin rounding.
+  const distance = Math.max(0.1 / FIELD_SIZE_INCHES, (x * dx + y * dy) / length);
+  return { x: dx * distance / length, y: dy * distance / length };
+};
 
 export const samplePathSegments = (
   start: Pick<Point, "nx" | "ny">,

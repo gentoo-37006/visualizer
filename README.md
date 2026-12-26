@@ -2,7 +2,7 @@
 
 A path planner for FTC autonomous routines, made for FTC-37006 Gentoo's MyreLib
 auton framework. Drag paths around the field, watch the routine play back
-against your robot's own motion constants, and export it as Kotlin you can paste
+against your robot's motion settings, and export it as Kotlin you can paste
 straight into your auton.
 
 ## Running it
@@ -15,8 +15,8 @@ npm run dev
 On pushes to `main`, [CI](.github/workflows/ci.yml) runs lint, TypeScript checks,
 and tests. The workflow does not deploy the site.
 
-Everything is a single client-side page. Your work in progress, imported
-constants and poses all live in the browser's local storage, and the app
+Everything is a single client-side page. Your work in progress, robot
+settings and poses all live in the browser's local storage, and the app
 installs as a PWA and keeps working offline once it has loaded.
 
 After the first successful online visit, pages, scripts, styles, and field/robot
@@ -45,8 +45,9 @@ The sidebar holds the sequence in the order the robot runs it.
   reordered and the robot only stops after the final one.
 - **Segment type** is selected separately for every segment. `Linear` connects
   its start and end directly; `Spline` exposes two local cubic Bézier handles.
-  At a spline-to-spline join the handles mirror each other. At a linear-to-spline
-  join, the spline handle is fixed to the linear tangent, preserving C1 continuity.
+  At a spline-to-spline join the handles mirror each other. Where a spline meets a
+  line, drag the spline handle along the line’s tangent to adjust its length
+  while preserving G1 continuity.
 - **Heading** picks how the robot is turned along the path — `Constant` holds one
   angle, `Linear` sweeps between two (optionally only across part of the path),
   and `Tangential` faces along the direction of travel, optionally reversed.
@@ -61,9 +62,22 @@ The sidebar holds the sequence in the order the robot runs it.
 
 ## Reading the timing
 
-Playback estimates the routine from a trapezoidal motion profile built out of
-the robot constants, so the numbers are only as good as the constants you
-imported.
+Open **Robot Settings** with the sliders button. Enter the robot width and
+length in inches, then enter measured motion limits. Use positive values for
+both acceleration and braking. **Reset motion to defaults** keeps the dimensions.
+
+| Setting | Default |
+| --- | --- |
+| Forward / strafe speed | 60 / 45 in/s |
+| Driving acceleration / braking | 60 / 80 in/s² |
+| Turn rate | 360°/s |
+| Turning acceleration / braking | 720 / 720 °/s² |
+
+Playback estimates travel time by sharing available wheel speed between driving
+and turning. It uses the robot's heading to combine forward and strafe speeds,
+brakes for the end of the whole path, and finishes the turn before advancing.
+These defaults are estimates. Previously saved speeds and accelerations carry
+over where available. Playback does not run Pedro's controller.
 
 - The bar under the field plays the whole routine and colours each segment to
   match the path it belongs to.
@@ -78,15 +92,8 @@ imported.
 
 ## Kotlin import and export
 
-The three page buttons in the header each import a `.kt` file. Export only
-applies to the auton: constants and start poses are things the planner reads
-from your codebase, not things it writes back, so the button is disabled on
-those pages.
-
-**Constants** reads the robot's `WIDTH` and `LENGTH` and the tuned
-`xVelocity`, `yVelocity`, `forwardZeroPowerAcceleration` and
-`lateralZeroPowerAcceleration` values. Until you import them the planner falls
-back to typical FTC drivetrain numbers and says so on that page.
+The path editor and saved poses buttons import Kotlin files. Export generates
+the auton. Robot dimensions and motion limits are configured in the browser.
 
 **Start Poses** reads every `val START_… = Pose(…)`, including ones written in
 terms of `Constants.HALF_WIDTH` / `Constants.HALF_LENGTH`, and offers them as

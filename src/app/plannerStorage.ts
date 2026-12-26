@@ -1,8 +1,8 @@
 import {
   DEFAULT_AUTON_ALLIANCE,
-  DEFAULT_ROBOT_CONSTANTS,
+  DEFAULT_ROBOT_DIMENSIONS,
   stripStartPosePrefix,
-  type RobotConstants,
+  type RobotDimensions,
   type SavedPose,
 } from "./kotlinAutonFile";
 import { FIELD_SIZE_INCHES, INITIAL_POINT_ID, LEGACY_FIELD_SIZE_INCHES } from "./plannerConstants";
@@ -39,8 +39,13 @@ export const limitHistoryDepth = <T,>(stack: T[]) =>
   stack.length > MAX_HISTORY_DEPTH ? stack.slice(stack.length - MAX_HISTORY_DEPTH) : stack;
 
 export const DEFAULT_SIMULATION_PARAMETERS: SimulationParameters = {
+  maxForwardVelocity: 60,
+  maxStrafeVelocity: 45,
   translationalAcceleration: 60,
-  angularAcceleration: 360,
+  translationalDeceleration: 80,
+  maxAngularVelocity: 360,
+  angularAcceleration: 720,
+  angularDeceleration: 720,
 };
 
 export type AutonSettings = {
@@ -91,53 +96,43 @@ export const loadSavedPoses = () => {
   }
 };
 
-const isRobotConstants = (value: unknown): value is RobotConstants =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof (value as RobotConstants).width === "number" &&
-  typeof (value as RobotConstants).length === "number" &&
-  typeof (value as RobotConstants).maxAchievableForwardVelocity === "number" &&
-  typeof (value as RobotConstants).maxAchievableStrafeVelocity === "number" &&
-  typeof (value as RobotConstants).naturalForwardDeceleration === "number" &&
-  typeof (value as RobotConstants).naturalStrafeDeceleration === "number";
-
-export const loadRobotConstants = () => {
-  if (typeof window === "undefined") return DEFAULT_ROBOT_CONSTANTS;
-
-  const storedRobotConstants = window.localStorage.getItem(ROBOT_CONSTANTS_STORAGE_KEY);
-  if (!storedRobotConstants) return DEFAULT_ROBOT_CONSTANTS;
-
+const readSettings = (key: string): Record<string, unknown> => {
+  if (typeof window === "undefined") return {};
   try {
-    const parsedRobotConstants: unknown = JSON.parse(storedRobotConstants);
-    return isRobotConstants(parsedRobotConstants)
-      ? { ...DEFAULT_ROBOT_CONSTANTS, ...parsedRobotConstants }
-      : DEFAULT_ROBOT_CONSTANTS;
+    const value = JSON.parse(window.localStorage.getItem(key) ?? "{}");
+    if (value && typeof value === "object") return value;
   } catch {
-    window.localStorage.removeItem(ROBOT_CONSTANTS_STORAGE_KEY);
-    return DEFAULT_ROBOT_CONSTANTS;
+    window.localStorage.removeItem(key);
   }
+  return {};
 };
 
-const isSimulationParameters = (value: unknown): value is SimulationParameters =>
-  typeof value === "object" &&
-  value !== null &&
-  typeof (value as SimulationParameters).translationalAcceleration === "number" &&
-  typeof (value as SimulationParameters).angularAcceleration === "number";
+const positive = (value: unknown, fallback: number) =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0.1 ? value : fallback;
 
-export const loadSimulationParameters = () => {
-  if (typeof window === "undefined") return DEFAULT_SIMULATION_PARAMETERS;
-  const stored = window.localStorage.getItem(SIMULATION_PARAMETERS_STORAGE_KEY);
-  if (!stored) return DEFAULT_SIMULATION_PARAMETERS;
+export const loadRobotDimensions = (): RobotDimensions => {
+  const saved = readSettings(ROBOT_CONSTANTS_STORAGE_KEY);
+  return {
+    width: positive(saved.width, DEFAULT_ROBOT_DIMENSIONS.width),
+    length: positive(saved.length, DEFAULT_ROBOT_DIMENSIONS.length),
+  };
+};
 
-  try {
-    const parsed: unknown = JSON.parse(stored);
-    return isSimulationParameters(parsed)
-      ? { ...DEFAULT_SIMULATION_PARAMETERS, ...parsed }
-      : DEFAULT_SIMULATION_PARAMETERS;
-  } catch {
-    window.localStorage.removeItem(SIMULATION_PARAMETERS_STORAGE_KEY);
-    return DEFAULT_SIMULATION_PARAMETERS;
+export const loadSimulationParameters = (): SimulationParameters => {
+  const saved = readSettings(SIMULATION_PARAMETERS_STORAGE_KEY);
+  // Older drafts stored the measured speeds alongside the robot dimensions.
+  const legacy = readSettings(ROBOT_CONSTANTS_STORAGE_KEY);
+  const settings = { ...DEFAULT_SIMULATION_PARAMETERS };
+  for (const key of Object.keys(settings) as (keyof SimulationParameters)[]) {
+    settings[key] = positive(saved[key], settings[key]);
   }
+  if (saved.maxForwardVelocity === undefined) {
+    settings.maxForwardVelocity = positive(legacy.maxAchievableForwardVelocity, settings.maxForwardVelocity);
+  }
+  if (saved.maxStrafeVelocity === undefined) {
+    settings.maxStrafeVelocity = positive(legacy.maxAchievableStrafeVelocity, settings.maxStrafeVelocity);
+  }
+  return settings;
 };
 
 const isAutonSettings = (value: unknown): value is AutonSettings =>

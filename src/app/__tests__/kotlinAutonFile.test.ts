@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { applyPathSegments, getPathSegments } from "../plannerUtils";
 import {
-  DEFAULT_ROBOT_CONSTANTS,
   parsePathPlannerKotlin,
-  parsePedroConstants,
   parseSavedPosesKotlin,
   serializePathPlannerKotlin,
   serializeSavedPosesKotlin,
@@ -25,6 +23,18 @@ const roundTrip = (source: string, savedPoses: SavedPose[] = []) => {
 };
 
 describe("path planner kotlin round trip", () => {
+  it("preserves independently adjusted tangent lengths between two lines", () => {
+    const output = roundTrip(`val route = Path(
+    Linear(Pose(0.0, 0.0), Pose(12.0, 0.0)),
+    Spline(Pose(12.0, 0.0), Pose(14.0, 0.0), Pose(25.0, 5.0), Pose(25.0, 12.0)),
+    Linear(Pose(25.0, 12.0), Pose(25.0, 24.0)),
+).tangentHeading()
+autonSequence(Alliance.RED).path(route)`);
+    expect(output).toContain("Pose(14.0, 0.0)");
+    expect(output).toContain("Pose(25.0, 5.0)");
+    expect(roundTrip(output)).toBe(output);
+  });
+
   it("keeps Kotlin modifiers on their original paths and segments through edits", () => {
     const first = ".modifiers { maxVelocityConstraint at 10.0 }";
     const last = `.modifiers {
@@ -290,61 +300,12 @@ autonSequence(Alliance.BLUE)
   });
 });
 
-describe("robot constants and saved poses", () => {
-  it("parses robot constants and direct Pose declarations", () => {
-    const constants = parsePedroConstants(`public class Constants {
-    public static final double WIDTH = 99.0;
-    public static final double LENGTH = 98.0;
-    public static ForesightConfig foresightConfig = new ForesightConfig(c -> {
-        c.maxAchievableForwardVelocity.set(72.5);
-        c.maxAchievableStrafeVelocity.set(52.25);
-        c.naturalForwardDeceleration.set(85.0);
-        c.naturalStrafeDeceleration.set(104.5);
-        c.maxAccelerationConstraint.set(40.0);
-        c.maxVelocityConstraint.set(ForesightConfig.Constraint.NONE);
-        c.maxDecelerationConstraint.set(50.0);
-        c.coastDownToVelocity.set(7.5);
-        c.brakeAggression.set(0.9);
-        c.headingFeedback.set(Controller.proportional(4.5));
-        c.headingStaticFF.set(Controller.staticFeedforward(0.03));
-        c.headingBrakeCoefficients.set(Vector2D.cartesian(0.05, 0.006));
-        c.linearBrakeCoefficients.set(Matrix.diag(0.11, 0.09));
-        c.quadraticBrakeCoefficients.set(Matrix.diag(0.0015, 0.0014));
-        c.cosineScale.set(true);
-        c.turnBeforeDriving.set(true);
-        c.headingDeviationTolerance.set(Math.toRadians(12.0));
-    });
-}`, { width: 18, length: 17 });
-
-    expect(constants).toMatchObject({
-      width: 18,
-      length: 17,
-      maxAchievableForwardVelocity: 72.5,
-      maxAchievableStrafeVelocity: 52.25,
-      naturalForwardDeceleration: 85,
-      naturalStrafeDeceleration: 104.5,
-      maxAccelerationConstraint: 40,
-      maxVelocityConstraint: null,
-      maxDecelerationConstraint: 50,
-      coastDownToVelocity: 7.5,
-      brakeAggression: 0.9,
-      headingFeedback: 4.5,
-      headingStaticFeedforward: 0.03,
-      headingBrakeLinear: 0.05,
-      headingBrakeQuadratic: 0.006,
-      linearBrakeForward: 0.11,
-      linearBrakeStrafe: 0.09,
-      quadraticBrakeForward: 0.0015,
-      quadraticBrakeStrafe: 0.0014,
-      cosineScale: true,
-      turnBeforeDriving: true,
-      headingDeviationTolerance: 12,
-    });
-
+describe("robot dimensions and saved poses", () => {
+  it("uses manual robot dimensions for direct Pose declarations", () => {
     expect(
       parseSavedPosesKotlin(
         `val START_WALL = Pose(-72.0 + Constants.HALF_WIDTH, 0.0, 90.0)`,
-        constants ?? DEFAULT_ROBOT_CONSTANTS
+        { width: 18, length: 16 }
       )
     ).toMatchObject([{ name: "START_WALL", kotlinName: "START_WALL", x: -63, y: 0, heading: 90 }]);
   });
@@ -550,9 +511,6 @@ autonSequence(Alliance.BLUE)
     expect(twice).toBe(once);
   });
 
-  it("returns null when the constants file is missing required values", () => {
-    expect(parsePedroConstants("public class Constants {}")).toBeNull();
-  });
 });
 
  describe("saved pose definitions", () => {

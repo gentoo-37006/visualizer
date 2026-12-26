@@ -1,4 +1,3 @@
-import type { RobotConstants } from "./kotlinAutonFile";
 import { FIELD_SIZE_INCHES, INITIAL_POINT_COLOR } from "./plannerConstants";
 import type { AutonSequenceItem, Point, SimulationParameters } from "./plannerTypes";
 import { DEFAULT_SIMULATION_PARAMETERS } from "./plannerStorage";
@@ -126,9 +125,6 @@ const measureFieldDistance = (a: { nx: number; ny: number }, b: { nx: number; ny
   return Math.hypot(bx - ax, by - ay);
 };
 
-export const safeMotionLimit = (value: number, fallback = 1) =>
-  Number.isFinite(value) && Math.abs(value) > 0.001 ? Math.abs(value) : fallback;
-
 const getDirectionalComponents = (
   dx: number,
   dy: number,
@@ -161,74 +157,10 @@ const getDirectionalVelocityLimit = (
   return 1 / (components.forward / forwardLimit + components.strafe / strafeLimit);
 };
 
-const getPedroBrakeCoefficients = (
-  dx: number,
-  dy: number,
-  heading: number,
-  constants: RobotConstants
-) => {
-  const components = getDirectionalComponents(dx, dy, heading);
-  return {
-    linear: constants.linearBrakeForward * Math.pow(components.forward, 2) +
-      constants.linearBrakeStrafe * Math.pow(components.strafe, 2),
-    quadratic: constants.quadraticBrakeForward * Math.pow(components.forward, 3) +
-      constants.quadraticBrakeStrafe * Math.pow(components.strafe, 3),
-  };
-};
-
-const getPedroVelocityToBrakeInTime = (
-  distanceRemaining: number,
-  dx: number,
-  dy: number,
-  heading: number,
-  constants: RobotConstants
-) => {
-  const { linear: k2, quadratic: k1 } = getPedroBrakeCoefficients(dx, dy, heading, constants);
-  const distance = Math.abs(distanceRemaining) / Math.max(1e-6, constants.brakeAggression);
-  const velocity = k1 > 1e-9
-    ? (-k2 + Math.sqrt(k2 * k2 + 4 * k1 * distance)) / (2 * k1)
-    : k2 > 1e-9
-      ? distance / k2
-      : 0;
-  return velocity * Math.sign(distanceRemaining);
-};
-
-const cosineScale = (error: number, tolerance: number) => {
-  const safeTolerance = Math.max(1e-6, Math.abs(tolerance));
-  const radians = Math.min(Math.abs(error) * ((Math.PI / 2) / safeTolerance), Math.PI / 2);
-  return Math.cos(radians);
-};
-
-const getHeadingBrakeDisplacement = (angularVelocityDegrees: number, constants: RobotConstants) => {
-  const angularVelocity = angularVelocityDegrees * (Math.PI / 180);
-  const displacement = angularVelocity * Math.abs(angularVelocity) * constants.headingBrakeQuadratic +
-    angularVelocity * constants.headingBrakeLinear;
-  return displacement * (180 / Math.PI);
-};
-
-const clampDrivePower = (power: number) => Math.max(-1, Math.min(1, power));
-
-const getAngularVelocityToBrakeInTime = (errorDegrees: number, constants: RobotConstants) => {
-  const error = Math.abs(errorDegrees) * (Math.PI / 180);
-  if (error <= 1e-9) return 0;
-
-  const linear = Math.max(0, Math.abs(constants.headingBrakeLinear));
-  const quadratic = Math.max(0, Math.abs(constants.headingBrakeQuadratic));
-  let velocity: number;
-  if (quadratic > 1e-9) {
-    velocity = (-linear + Math.sqrt(linear * linear + 4 * quadratic * error)) / (2 * quadratic);
-  } else if (linear > 1e-9) {
-    velocity = error / linear;
-  } else {
-    velocity = error;
-  }
-  return Math.sign(errorDegrees) * velocity * (180 / Math.PI);
-};
-
-type ForesightSample = PlaybackPose & ParameterizedPathSample;
+type MotionSample = PlaybackPose & ParameterizedPathSample;
 
 const getSampleContextAtDistance = (
-  samples: ForesightSample[],
+  samples: MotionSample[],
   cumulativeDistances: number[],
   distance: number
 ) => {
@@ -246,94 +178,15 @@ const getSampleContextAtDistance = (
   const end = samples[endIndex] ?? start;
   return {
     heading: interpolateHeading(start?.heading ?? 0, end?.heading ?? 0, t),
-    pathT: interpolateNumber(start?.pathT ?? 0, end?.pathT ?? 0, t),
-    localT: start?.segmentIndex === end?.segmentIndex
-      ? interpolateNumber(start?.localT ?? 0, end?.localT ?? 0, t)
-      : end?.localT ?? 0,
-    segmentIndex: t < 1 ? start?.segmentIndex ?? 0 : end?.segmentIndex ?? 0,
     tangentX: interpolateNumber(start?.tangentX ?? 0, end?.tangentX ?? 0, t),
     tangentY: interpolateNumber(start?.tangentY ?? 0, end?.tangentY ?? 0, t),
   };
 };
 
-const getDirectionAtSample = (sample: Pick<ForesightSample, "tangentX" | "tangentY">) => {
+const getDirectionAtSample = (sample: Pick<MotionSample, "tangentX" | "tangentY">) => {
   const magnitude = Math.hypot(sample.tangentX, sample.tangentY);
   if (magnitude <= 1e-9) return { dx: 0, dy: 1 };
   return { dx: sample.tangentX / magnitude, dy: -sample.tangentY / magnitude };
-};
-
-const getPedroBrakeDisplacement = (
-  dx: number,
-  dy: number,
-  heading: number,
-  velocity: number,
-  constants: RobotConstants
-) => {
-  const { linear, quadratic } = getPedroBrakeCoefficients(dx, dy, heading, constants);
-  return Math.max(0, quadratic * velocity * velocity + linear * velocity);
-};
-
-const getPedroBrakingDeceleration = (
-  dx: number,
-  dy: number,
-  heading: number,
-  velocity: number,
-  constants: RobotConstants
-) => {
-  const { linear, quadratic } = getPedroBrakeCoefficients(dx, dy, heading, constants);
-  // If s(v) = qv² + lv is the measured stopping distance, then following
-  // that curve requires dv/dt = -v / s'(v).
-  const derivative = 2 * quadratic * velocity + linear;
-  if (derivative <= 1e-9) return Number.POSITIVE_INFINITY;
-  return velocity / derivative / Math.max(1e-6, constants.brakeAggression);
-};
-
-const getDirectionalNaturalDeceleration = (
-  dx: number,
-  dy: number,
-  heading: number,
-  constants: RobotConstants
-) => {
-  const components = getDirectionalComponents(dx, dy, heading);
-  const denominator = Math.pow(components.forward, 3) / safeMotionLimit(constants.naturalForwardDeceleration) +
-    Math.pow(components.strafe, 3) / safeMotionLimit(constants.naturalStrafeDeceleration);
-  return denominator > 1e-9 ? 1 / denominator : safeMotionLimit(constants.naturalForwardDeceleration);
-};
-
-const splitPedroHeadingPower = (
-  projectedError: number,
-  currentError: number,
-  constants: RobotConstants
-) => {
-  const calculate = (error: number) => constants.headingFeedback * error * (Math.PI / 180);
-  const total = calculate(projectedError);
-  let feedback = calculate(currentError);
-  let feedforward: number;
-
-  if (Math.abs(total) <= 1e-3) {
-    feedback = 0;
-    feedforward = 0;
-  } else if (total * feedback < 0) {
-    feedforward = total;
-    feedback = 0;
-  } else if (Math.abs(feedback) >= Math.abs(total)) {
-    feedforward = 0;
-    feedback = total;
-  } else {
-    feedforward = total - feedback;
-  }
-
-  if (Math.abs(projectedError) > 1e-9) {
-    feedforward += Math.sign(projectedError) * constants.headingStaticFeedforward;
-  }
-  feedforward += feedback * constants.headingDriveRatio;
-  feedback *= 1 - constants.headingDriveRatio;
-
-  return {
-    feedforward: clampDrivePower(feedforward),
-    feedback: clampDrivePower(feedback),
-    total: clampDrivePower(feedforward + feedback),
-  };
 };
 
 const createProfileSummary = (
@@ -372,182 +225,82 @@ const createProfileSummary = (
   };
 };
 
-const simulateForesightPath = (
-  samples: ForesightSample[],
+const STEP = 0.01;
+
+// The next speed must leave enough room to brake to zero. Sum the distances
+// of n fixed steps at v, v - a*dt, ... so the last step lands on the target.
+const stoppingSpeed = (distance: number, braking: number) => {
+  if (distance <= 0) return 0;
+  const steps = Math.max(1, Math.ceil((Math.sqrt(1 + 8 * distance / (braking * STEP ** 2)) - 1) / 2));
+  return distance / (steps * STEP) + braking * STEP * (steps - 1) / 2;
+};
+
+const approachSpeed = (current: number, target: number, acceleration: number, braking: number) => {
+  if (current * target < 0) target = 0;
+  const rate = Math.abs(target) > Math.abs(current) ? acceleration : braking;
+  return current + Math.max(-rate * STEP, Math.min(rate * STEP, target - current));
+};
+
+const simulatePath = (
+  samples: MotionSample[],
   cumulativeDistances: number[],
   initialHeading: number,
-  constants: RobotConstants,
-  simulationParameters: SimulationParameters
+  limits: SimulationParameters
 ) => {
-  const step = 1 / 100;
   const totalDistance = cumulativeDistances.at(-1) ?? 0;
-  const translationalAcceleration = safeMotionLimit(simulationParameters.translationalAcceleration);
-  const angularAcceleration = safeMotionLimit(simulationParameters.angularAcceleration);
-  const frames = [{ time: 0, distance: 0, heading: normalizeHeading(initialHeading), velocity: 0 }];
-  let elapsed = 0;
+  const finalHeading = samples.at(-1)?.heading ?? initialHeading;
   let distance = 0;
   let velocity = 0;
   let heading = normalizeHeading(initialHeading);
   let angularVelocity = 0;
-  let holdElapsed = 0;
-  const timeoutSeconds = Math.max(0, constants.timeoutConstraint) / 1000;
-  let peakBrakeAcceleration = 0;
+  const frames = [{ time: 0, distance, heading, velocity }];
 
-  while (elapsed < 120) {
+  for (let tick = 1; tick <= 120 / STEP; tick++) {
     const sample = getSampleContextAtDistance(samples, cumulativeDistances, distance);
-    const targetHeading = sample.heading;
-    const headingError = normalizeHeading(targetHeading - heading);
-    const direction = getDirectionAtSample(sample);
-    const brakeDisplacement = getPedroBrakeDisplacement(
-      direction.dx,
-      direction.dy,
-      heading,
-      velocity,
-      constants
+    const { dx, dy } = getDirectionAtSample(sample);
+    const driveLimit = getDirectionalVelocityLimit(
+      dx, dy, heading, limits.maxForwardVelocity, limits.maxStrafeVelocity
     );
-    const projectedDistance = Math.min(totalDistance, distance + brakeDisplacement);
-    const projectedSample = getSampleContextAtDistance(samples, cumulativeDistances, projectedDistance);
-    const projectedTargetHeading = projectedSample.heading;
-    const projectedHeading = normalizeHeading(
-      heading + getHeadingBrakeDisplacement(angularVelocity, constants)
+    const remaining = totalDistance - distance;
+    const driveDemand = Math.min(1, stoppingSpeed(remaining, limits.translationalDeceleration) / driveLimit);
+
+    // Track a moving heading through the time it would take to brake the turn.
+    const lookAhead = velocity * (STEP + Math.abs(angularVelocity) / (2 * limits.angularDeceleration));
+    const target = lookAhead >= remaining
+      ? finalHeading
+      : getSampleContextAtDistance(samples, cumulativeDistances, distance + lookAhead).heading;
+    const error = normalizeHeading(target - heading);
+    const turnDemand = Math.min(1, stoppingSpeed(Math.abs(error), limits.angularDeceleration) / limits.maxAngularVelocity);
+
+    // Share wheel speed between translation and rotation. Reserve room for
+    // existing motion that cannot brake away in a single step.
+    const demand = Math.max(1, driveDemand + turnDemand);
+    const minTurn = Math.max(0, Math.abs(angularVelocity) - limits.angularDeceleration * STEP);
+    const driveShare = Math.min(driveDemand / demand, 1 - minTurn / limits.maxAngularVelocity);
+    velocity = approachSpeed(velocity, driveLimit * driveShare, limits.translationalAcceleration, limits.translationalDeceleration);
+    const turnShare = Math.min(turnDemand / demand, Math.max(0, 1 - velocity / driveLimit));
+    angularVelocity = approachSpeed(
+      angularVelocity, Math.sign(error) * turnShare * limits.maxAngularVelocity,
+      limits.angularAcceleration, limits.angularDeceleration
     );
-    const projectedHeadingError = normalizeHeading(projectedTargetHeading - projectedHeading);
-    const headingPowers = splitPedroHeadingPower(projectedHeadingError, headingError, constants);
-    const targetHeadingError = normalizeHeading(projectedTargetHeading - heading);
-    const pedroBrakeVelocity = getAngularVelocityToBrakeInTime(targetHeadingError, constants);
-    const inertiaLimitedVelocity = Math.sign(targetHeadingError) * Math.sqrt(
-      2 * angularAcceleration * Math.abs(targetHeadingError)
-    );
-    const brakingVelocity = Math.abs(inertiaLimitedVelocity) < Math.abs(pedroBrakeVelocity)
-      ? inertiaLimitedVelocity
-      : pedroBrakeVelocity;
-    const targetAngularVelocity = Math.sign(headingPowers.total) * Math.abs(brakingVelocity) * Math.abs(headingPowers.total);
-    const maxAngularVelocityChange = angularAcceleration * step;
-    angularVelocity += Math.max(
-      -maxAngularVelocityChange,
-      Math.min(maxAngularVelocityChange, targetAngularVelocity - angularVelocity)
-    );
-    heading = normalizeHeading(heading + angularVelocity * step);
 
-    let driveScale = 1;
-    if (constants.cosineScale) {
-      const atParametricStart = projectedSample.localT <= constants.parametricTConstraint;
-      if (atParametricStart && Math.abs(projectedHeadingError) > constants.headingDeviationTolerance) {
-        driveScale = constants.turnBeforeDriving
-          ? 0
-          : cosineScale(projectedHeadingError, constants.headingDeviationTolerance);
-      } else if (!atParametricStart && Math.abs(projectedHeadingError) > 2 * constants.headingDeviationTolerance) {
-        driveScale = cosineScale(projectedHeadingError, constants.headingDeviationTolerance);
-      }
-    }
-
-    const projectedDirection = getDirectionAtSample(projectedSample);
-    const directionalMaxVelocity = getDirectionalVelocityLimit(
-      projectedDirection.dx,
-      projectedDirection.dy,
-      heading,
-      safeMotionLimit(constants.maxAchievableForwardVelocity),
-      safeMotionLimit(constants.maxAchievableStrafeVelocity)
-    );
-    let targetVelocity = Math.min(
-      directionalMaxVelocity,
-      constants.maxVelocityConstraint !== null
-        ? safeMotionLimit(constants.maxVelocityConstraint)
-        : Number.POSITIVE_INFINITY
-    );
-    if (constants.maxAccelerationConstraint !== null) {
-      targetVelocity = Math.min(
-        targetVelocity,
-        velocity + safeMotionLimit(constants.maxAccelerationConstraint) * step
-      );
-    }
-    if (constants.maxDecelerationConstraint !== null) {
-      const naturalDeceleration = getDirectionalNaturalDeceleration(
-        projectedDirection.dx,
-        projectedDirection.dy,
-        heading,
-        constants
-      );
-      const coastProjection = velocity * velocity / (2 * naturalDeceleration);
-      const projectedRemaining = Math.max(0, totalDistance - distance - coastProjection);
-      const coastTarget = Math.sqrt(
-        constants.coastDownToVelocity * constants.coastDownToVelocity +
-          2 * safeMotionLimit(constants.maxDecelerationConstraint) * projectedRemaining
-      );
-      targetVelocity = Math.min(targetVelocity, coastTarget);
-    }
-
-    const headingPriority = Math.abs(projectedHeadingError) > constants.headingDeviationTolerance;
-    const headingPowerBeforeDrive = headingPriority
-      ? headingPowers.feedforward + headingPowers.feedback
-      : headingPowers.feedforward;
-    const availableDrivePower = Math.max(0, 1 - Math.min(1, Math.abs(headingPowerBeforeDrive)));
-    targetVelocity *= driveScale * availableDrivePower;
-
-    const remainingDistance = Math.max(0, totalDistance - distance);
-    const projectedRemainingDistance = remainingDistance - brakeDisplacement;
-    const velocityToBrakeInTime = getPedroVelocityToBrakeInTime(
-      projectedRemainingDistance,
-      direction.dx,
-      direction.dy,
-      heading,
-      constants
-    );
-    const isBraking = velocityToBrakeInTime <= 0 || projectedRemainingDistance <= 0;
-    let deceleration = translationalAcceleration;
-    if (isBraking && constants.brakeAtEnd) {
-      targetVelocity = 0;
-      // The tuned brake coefficients already describe the real robot's
-      // stopping displacement. Scaling them again by controller power would
-      // count the drivetrain response twice and greatly overestimate braking
-      // time in an idealized visualizer plant.
-      deceleration = safeMotionLimit(
-        getPedroBrakingDeceleration(direction.dx, direction.dy, heading, velocity, constants)
-      );
-      peakBrakeAcceleration = Math.max(peakBrakeAcceleration, deceleration);
-    } else if (targetVelocity < velocity) {
-      deceleration = Math.min(
-        translationalAcceleration,
-        getDirectionalNaturalDeceleration(direction.dx, direction.dy, heading, constants),
-        constants.maxDecelerationConstraint !== null
-          ? safeMotionLimit(constants.maxDecelerationConstraint)
-          : Number.POSITIVE_INFINITY
-      );
-    }
-
-    const velocityDeltaLimit = (targetVelocity >= velocity ? translationalAcceleration : deceleration) * step;
-    const previousVelocity = velocity;
-    velocity += Math.max(-velocityDeltaLimit, Math.min(velocityDeltaLimit, targetVelocity - velocity));
-    if (distance < totalDistance) {
-      distance = Math.min(totalDistance, distance + ((previousVelocity + velocity) / 2) * step);
-    } else {
-      holdElapsed += step;
-    }
-
-    elapsed += step;
-    frames.push({ time: elapsed, distance, heading, velocity });
-
-    const finalHeading = samples[samples.length - 1]?.heading ?? heading;
-    const headingComplete = Math.abs(normalizeHeading(finalHeading - heading)) <= constants.headingConstraint;
-    const velocityComplete = !constants.brakeAtEnd || velocity <= constants.velocityConstraint;
-    if (distance >= totalDistance && velocityComplete && (headingComplete || holdElapsed >= timeoutSeconds)) break;
+    distance = Math.min(totalDistance, distance + velocity * STEP);
+    heading = normalizeHeading(heading + angularVelocity * STEP);
+    if (totalDistance - distance < 1e-8) distance = totalDistance;
+    frames.push({ time: tick * STEP, distance, heading, velocity });
+    if (distance === totalDistance && velocity < 1e-8 &&
+        Math.abs(normalizeHeading(finalHeading - heading)) < 1e-6 && Math.abs(angularVelocity) < 1e-6) break;
   }
 
   return {
     frames,
-    profile: createProfileSummary(
-      frames,
-      totalDistance,
-      translationalAcceleration,
-      peakBrakeAcceleration || translationalAcceleration
-    ),
+    profile: createProfileSummary(frames, totalDistance, limits.translationalAcceleration, limits.translationalDeceleration),
   };
 };
 
 export const buildPlaybackTimeline = (
   points: Point[],
   orderedSequenceItems: AutonSequenceItem[],
-  robotConstants: RobotConstants,
   simulationParameters: SimulationParameters = DEFAULT_SIMULATION_PARAMETERS
 ): PlaybackTimeline => {
   const segments: PlaybackSegment[] = [];
@@ -588,13 +341,13 @@ export const buildPlaybackTimeline = (
     });
     const distance = cumulativeDistances.at(-1) ?? 0;
     const headingMode = point.headingMode ?? "constant";
-    const samples: ForesightSample[] = positionSamples.map((sample, index) => {
+    const samples: MotionSample[] = positionSamples.map((sample, index) => {
       let heading = point.constantHeading ?? 0;
       if (headingMode === "linear") {
         heading = interpolateHeadingRange(
           point.startHeading ?? 0,
           point.endHeading ?? 0,
-          distance > 0 ? cumulativeDistances[index] / distance : 0,
+          distance > 0 ? cumulativeDistances[index] / distance : sample.pathT,
           point.linearStartT ?? 0,
           point.linearEndT ?? 1
         );
@@ -608,12 +361,12 @@ export const buildPlaybackTimeline = (
       return { ...sample, heading };
     });
 
-    if (distance > 0.001) {
-      const simulation = simulateForesightPath(
+    const finalHeading = samples.at(-1)?.heading ?? currentPose.heading;
+    if (distance > 0.001 || Math.abs(normalizeHeading(finalHeading - currentPose.heading)) > 1e-6) {
+      const simulation = simulatePath(
         samples,
         cumulativeDistances,
         currentPose.heading,
-        robotConstants,
         simulationParameters
       );
       const profile = simulation.profile;

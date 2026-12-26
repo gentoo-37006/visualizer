@@ -23,15 +23,14 @@ import { usePlannerState } from "./hooks/usePlannerState";
 import {
   serializePathPlannerKotlin,
   parsePathPlannerKotlin,
-  parsePedroConstants,
   parseSavedPosesKotlin,
   findSavedPose,
   savedPoseVariable,
   resolveSavedPose,
   serializeSavedPosesKotlin,
   DEFAULT_AUTON_ALLIANCE,
-  DEFAULT_ROBOT_CONSTANTS,
-  type RobotConstants,
+  DEFAULT_ROBOT_DIMENSIONS,
+  type RobotDimensions,
   type SavedPose,
 } from "./kotlinAutonFile";
 import {
@@ -65,7 +64,7 @@ import {
   getPathSegments,
   getPathEndTangent,
   headingToNormalizedTangent,
-  isSegmentControlLockedByLinearNeighbor,
+  draggedControlOffset,
   isKotlinIdentifierDraft,
   isNumericDraft,
   mainPointHitRadius,
@@ -95,7 +94,7 @@ import {
   SAVED_POSES_STORAGE_KEY,
   loadAutonDraft,
   loadAutonSettings,
-  loadRobotConstants,
+  loadRobotDimensions,
   loadSavedPoses,
   loadSimulationParameters,
   DEFAULT_SIMULATION_PARAMETERS,
@@ -122,6 +121,9 @@ const CARD_DRAG_SCROLL_MAX_SPEED = 22;
 const FIELD_BACKGROUND_DOUBLE_CLICK_MS = 500;
 const arePointSnapshotsEqual = (a: Point[], b: Point[]) => JSON.stringify(a) === JSON.stringify(b);
 
+const motionDrafts = (settings: SimulationParameters) =>
+  Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, String(value)])) as Record<keyof SimulationParameters, string>;
+
 export default function PathPlannerPage() {
   const [applicationMode, setApplicationMode] = useState<"planner" | "recording">("planner");
   const [showRecordingTrail, setShowRecordingTrail] = useState(true);
@@ -135,17 +137,16 @@ export default function PathPlannerPage() {
   const [kotlinExport, setKotlinExport] = useState<{ contents: string } | null>(null);
   const [isKotlinExportVisible, setIsKotlinExportVisible] = useState(false);
   const [savedPoseDefinitions, setSavedPoses] = useState<SavedPose[]>([]);
-  const [robotConstants, setRobotConstants] = useState<RobotConstants>(DEFAULT_ROBOT_CONSTANTS);
-  const savedPoses = useMemo(() => savedPoseDefinitions.map(pose => resolveSavedPose(pose, robotConstants)), [savedPoseDefinitions, robotConstants]);
+  const [robotDimensions, setRobotDimensions] = useState<RobotDimensions>(DEFAULT_ROBOT_DIMENSIONS);
+  const savedPoses = useMemo(() => savedPoseDefinitions.map(pose => resolveSavedPose(pose, robotDimensions)), [savedPoseDefinitions, robotDimensions]);
   const [robotDimensionDrafts, setRobotDimensionDrafts] = useState({
-    width: DEFAULT_ROBOT_CONSTANTS.width.toFixed(2),
-    length: DEFAULT_ROBOT_CONSTANTS.length.toFixed(2),
+    width: DEFAULT_ROBOT_DIMENSIONS.width.toFixed(2),
+    length: DEFAULT_ROBOT_DIMENSIONS.length.toFixed(2),
   });
   const [simulationParameters, setSimulationParameters] = useState<SimulationParameters>(DEFAULT_SIMULATION_PARAMETERS);
-  const [simulationParameterDrafts, setSimulationParameterDrafts] = useState({
-    translationalAcceleration: DEFAULT_SIMULATION_PARAMETERS.translationalAcceleration.toFixed(1),
-    angularAcceleration: DEFAULT_SIMULATION_PARAMETERS.angularAcceleration.toFixed(1),
-  });
+  const [simulationParameterDrafts, setSimulationParameterDrafts] = useState(() =>
+    motionDrafts(DEFAULT_SIMULATION_PARAMETERS)
+  );
   const [didLoadStoredSettings, setDidLoadStoredSettings] = useState(false);
   const [playbackTime, setPlaybackTime] = useState(0);
   const [isPlaybackRunning, setIsPlaybackRunning] = useState(false);
@@ -167,7 +168,6 @@ export default function PathPlannerPage() {
   const svgRef = useRef<SVGSVGElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const posesInputRef = useRef<HTMLInputElement>(null);
-  const constantsInputRef = useRef<HTMLInputElement>(null);
   const fieldImageInputRef = useRef<HTMLInputElement>(null);
   const exportTextAreaRef = useRef<HTMLTextAreaElement>(null);
   const pointsListRef = useRef<HTMLDivElement>(null);
@@ -247,8 +247,8 @@ export default function PathPlannerPage() {
   );
 
   const playbackTimeline = useMemo(
-    () => buildPlaybackTimeline(points, orderedSequenceItems, robotConstants, simulationParameters),
-    [orderedSequenceItems, points, robotConstants, simulationParameters]
+    () => buildPlaybackTimeline(points, orderedSequenceItems, simulationParameters),
+    [orderedSequenceItems, points, simulationParameters]
   );
   const clampedPlaybackTime = Math.min(playbackTime, playbackTimeline.totalTime);
 
@@ -270,14 +270,14 @@ export default function PathPlannerPage() {
 
   const outOfBoundsPointIds = useMemo(
     () =>
-      getOutOfBoundsPointIds(playbackTimeline, robotConstants.width, robotConstants.length, points[0]),
-    [playbackTimeline, points, robotConstants.length, robotConstants.width]
+      getOutOfBoundsPointIds(playbackTimeline, robotDimensions.width, robotDimensions.length, points[0]),
+    [playbackTimeline, points, robotDimensions.length, robotDimensions.width]
   );
 
   const isRobotOutOfBounds = !isRobotInsideField(
     playbackPose,
-    robotConstants.width,
-    robotConstants.length
+    robotDimensions.width,
+    robotDimensions.length
   );
 
   const playbackTrackBackground = useMemo(
@@ -374,9 +374,9 @@ export default function PathPlannerPage() {
         setPlannerAlliance(storedAutonSettings.alliance);
       }
       setSavedPoses(loadSavedPoses());
-      const storedRobotConstants = loadRobotConstants();
+      const storedRobotDimensions = loadRobotDimensions();
       const storedSimulationParameters = loadSimulationParameters();
-      setRobotConstants(storedRobotConstants);
+      setRobotDimensions(storedRobotDimensions);
       setSimulationParameters(storedSimulationParameters);
       setCustomFieldImage(storedCustomFieldImage);
       // A stored custom selection is meaningless if the image itself is gone.
@@ -386,13 +386,10 @@ export default function PathPlannerPage() {
           : storedFieldImageSelection
       );
       setRobotDimensionDrafts({
-        width: storedRobotConstants.width.toFixed(2),
-        length: storedRobotConstants.length.toFixed(2),
+        width: storedRobotDimensions.width.toFixed(2),
+        length: storedRobotDimensions.length.toFixed(2),
       });
-      setSimulationParameterDrafts({
-        translationalAcceleration: storedSimulationParameters.translationalAcceleration.toFixed(1),
-        angularAcceleration: storedSimulationParameters.angularAcceleration.toFixed(1),
-      });
+      setSimulationParameterDrafts(motionDrafts(storedSimulationParameters));
       setDidLoadStoredSettings(true);
     }, 0);
 
@@ -432,8 +429,8 @@ export default function PathPlannerPage() {
 
   useEffect(() => {
     if (!didLoadStoredSettings) return;
-    window.localStorage.setItem(ROBOT_CONSTANTS_STORAGE_KEY, JSON.stringify(robotConstants));
-  }, [didLoadStoredSettings, robotConstants]);
+    window.localStorage.setItem(ROBOT_CONSTANTS_STORAGE_KEY, JSON.stringify(robotDimensions));
+  }, [didLoadStoredSettings, robotDimensions]);
 
   useEffect(() => {
     if (!didLoadStoredSettings) return;
@@ -507,7 +504,7 @@ export default function PathPlannerPage() {
     setRobotDimensionDrafts((currentDrafts) => ({ ...currentDrafts, [key]: value }));
     const parsedValue = Number.parseFloat(value);
     if (!Number.isFinite(parsedValue)) return;
-    setRobotConstants((currentConstants) => ({
+    setRobotDimensions((currentConstants) => ({
       ...currentConstants,
       [key]: Math.max(0.1, parsedValue),
     }));
@@ -516,7 +513,7 @@ export default function PathPlannerPage() {
   const formatRobotDimension = (key: "width" | "length") => {
     setRobotDimensionDrafts((currentDrafts) => ({
       ...currentDrafts,
-      [key]: robotConstants[key].toFixed(2),
+      [key]: robotDimensions[key].toFixed(2),
     }));
   };
 
@@ -534,7 +531,7 @@ export default function PathPlannerPage() {
   const formatSimulationParameter = (key: keyof SimulationParameters) => {
     setSimulationParameterDrafts((currentDrafts) => ({
       ...currentDrafts,
-      [key]: simulationParameters[key].toFixed(1),
+      [key]: String(simulationParameters[key]),
     }));
   };
 
@@ -954,12 +951,11 @@ export default function PathPlannerPage() {
       currentPoints.map((point, pointIndex) => {
         if (pointIndex !== pathIndex) return point;
         const segments = getPathSegments(point);
-        if (isSegmentControlLockedByLinearNeighbor(segments, segmentIndex, control)) return point;
-        const resolved = resolvePathSegments(currentPoints[pathIndex - 1], segments)[segmentIndex];
-        if (!resolved || segments[segmentIndex]?.pathGeometry !== "spline") return point;
-
-        const offsetNx = control === "start" ? nx - resolved.start.x : resolved.end.x - nx;
-        const offsetNy = control === "start" ? ny - resolved.start.y : resolved.end.y - ny;
+        if (segments[segmentIndex]?.pathGeometry !== "spline") return point;
+        const resolved = resolvePathSegments(currentPoints[pathIndex - 1], segments);
+        const { x: offsetNx, y: offsetNy } = draggedControlOffset(
+          resolved, segmentIndex, control, { x: nx, y: ny }
+        );
         const nextSegments = segments.map((segment, index) => {
           if (index === segmentIndex) {
             return control === "start"
@@ -1393,15 +1389,6 @@ export default function PathPlannerPage() {
     syncSavedPoses(savedPoses);
   }, [savedPoses]);
 
-  const handleImportConstantsClick = () => {
-    if (sidebarPage !== "constants") {
-      setSidebarPage("constants");
-      return;
-    }
-
-    constantsInputRef.current?.click();
-  };
-
   const importKotlinContents = (contents: string) => {
     const importedAuton = parsePathPlannerKotlin(contents, savedPoses);
     if (!importedAuton || importedAuton.points.length === 0) {
@@ -1440,7 +1427,7 @@ export default function PathPlannerPage() {
 
     try {
       const contents = await file.text();
-      const importedSavedPoses = parseSavedPosesKotlin(contents, robotConstants);
+      const importedSavedPoses = parseSavedPosesKotlin(contents, robotDimensions);
       if (importedSavedPoses.length === 0) {
         window.alert("This poses file does not contain any supported pose declarations.");
         return;
@@ -1451,27 +1438,6 @@ export default function PathPlannerPage() {
       setSidebarPage("poses");
     } catch {
       window.alert("Unable to import this poses file.");
-    }
-  };
-
-  const handleImportConstants = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-
-    try {
-      const contents = await file.text();
-      const importedRobotConstants = parsePedroConstants(contents, robotConstants);
-      if (!importedRobotConstants) {
-        window.alert("This constants file does not contain the required robot constants.");
-        return;
-      }
-
-      setRobotConstants(importedRobotConstants);
-      window.localStorage.setItem(ROBOT_CONSTANTS_STORAGE_KEY, JSON.stringify(importedRobotConstants));
-      setSidebarPage("constants");
-    } catch {
-      window.alert("Unable to import this constants file.");
     }
   };
 
@@ -1503,25 +1469,32 @@ export default function PathPlannerPage() {
       if (i > 0 && !points[i].hidden) {
         const segments = getPathSegments(points[i]);
         const resolvedSegments = resolvePathSegments(points[i - 1], segments);
+        // Short tangent handles can overlap the join's hit area.
+        let closest: DragTarget | null = null;
+        let closestDistance = Infinity;
         for (let segmentIndex = segments.length - 1; segmentIndex >= 0; segmentIndex--) {
           const resolved = resolvedSegments[segmentIndex];
           if (!areControlPointsHidden && resolved.control1 && resolved.control2) {
             for (const [control, handle] of [["start", resolved.control1], ["end", resolved.control2]] as const) {
-              if (isSegmentControlLockedByLinearNeighbor(segments, segmentIndex, control)) continue;
               const dx = handle.x - nx;
               const dy = handle.y - ny;
-              if (Math.hypot(dx, dy) <= controlPointHitRadius(minFieldSize)) {
-                return { kind: "segmentControl", pathIndex: i, segmentIndex, control } as DragTarget;
+              const distance = Math.hypot(dx, dy);
+              if (distance <= controlPointHitRadius(minFieldSize) && distance < closestDistance) {
+                closestDistance = distance;
+                closest = { kind: "segmentControl", pathIndex: i, segmentIndex, control };
               }
             }
           }
 
           const dx = segments[segmentIndex].nx - nx;
           const dy = segments[segmentIndex].ny - ny;
-          if (Math.hypot(dx, dy) <= mainPointHitRadius(minFieldSize)) {
-            return { kind: "segmentEnd", pathIndex: i, segmentIndex } as DragTarget;
+          const distance = Math.hypot(dx, dy);
+          if (distance <= mainPointHitRadius(minFieldSize) && distance < closestDistance) {
+            closestDistance = distance;
+            closest = { kind: "segmentEnd", pathIndex: i, segmentIndex };
           }
         }
+        if (closest) return closest;
       }
       if (i > 0) continue;
       if (!isPointVisible(i)) continue;
@@ -1689,7 +1662,7 @@ export default function PathPlannerPage() {
         hoverTarget={hoverTarget}
         isDragging={isDragging}
         hasMeasuredField={hasMeasuredField}
-        robotSize={robotConstants}
+        robotSize={robotDimensions}
         isRobotOutOfBounds={isRobotOutOfBounds}
         playbackPose={playbackPose}
         isPointVisible={isPointVisible}
@@ -1702,7 +1675,7 @@ export default function PathPlannerPage() {
         recordingView={applicationMode === "recording" ? {
           pose: replay.pose,
           actions: replay.sample?.states.actions,
-          robot: replay.recording?.robot ?? robotConstants,
+          robot: replay.recording?.robot ?? robotDimensions,
           trail: replay.trail,
           showTrail: showRecordingTrail,
           paths: replay.paths,
@@ -1729,7 +1702,6 @@ export default function PathPlannerPage() {
           sequenceItems={sequenceItems}
           autonAlliance={autonAlliance}
           savedPoses={savedPoses}
-          robotConstants={robotConstants}
           robotDimensionDrafts={robotDimensionDrafts}
           simulationParameterDrafts={simulationParameterDrafts}
           hoverTarget={hoverTarget}
@@ -1745,18 +1717,20 @@ export default function PathPlannerPage() {
           pathDropGapIndex={pathDropGapIndex}
           importInputRef={importInputRef}
           posesInputRef={posesInputRef}
-          constantsInputRef={constantsInputRef}
           pointsListRef={pointsListRef}
           onUndo={handleUndo}
           onRedo={handleRedo}
           onAutonAllianceChange={handleAutonAllianceChange}
-          onImportConstantsClick={handleImportConstantsClick}
+          onOpenSettings={() => setSidebarPage("settings")}
+          onResetMotion={() => {
+            setSimulationParameters(DEFAULT_SIMULATION_PARAMETERS);
+            setSimulationParameterDrafts(motionDrafts(DEFAULT_SIMULATION_PARAMETERS));
+          }}
           onImportPosesClick={handleImportPosesClick}
           onSelectAutonClick={handleSelectAutonClick}
           onExportKotlin={handleExportKotlin}
           onImportKotlin={handleImportKotlin}
           onImportPoses={handleImportPoses}
-          onImportConstants={handleImportConstants}
           onSequenceCardPointerDown={handleSequenceCardPointerDown}
           onSequenceCardPointerMove={handleSequenceCardPointerMove}
           onSequenceCardPointerUp={handleSequenceCardPointerUp}

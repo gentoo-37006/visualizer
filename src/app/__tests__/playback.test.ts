@@ -14,17 +14,11 @@ import {
   isRobotInsideField,
   interpolateHeadingRange,
 } from "../playback";
-import { DEFAULT_ROBOT_CONSTANTS, type RobotConstants } from "../kotlinAutonFile";
+import { DEFAULT_SIMULATION_PARAMETERS } from "../plannerStorage";
 import { FIELD_SIZE_INCHES, INITIAL_POINT_ID } from "../plannerConstants";
 import type { AutonSequenceItem, Point } from "../plannerTypes";
 
-const ROBOT: RobotConstants = {
-  ...DEFAULT_ROBOT_CONSTANTS,
-  naturalForwardDeceleration: 40,
-  naturalStrafeDeceleration: 40,
-  maxAchievableForwardVelocity: 60,
-  maxAchievableStrafeVelocity: 60,
-};
+const ROBOT = { ...DEFAULT_SIMULATION_PARAMETERS, maxStrafeVelocity: 60 };
 
 const start: Point = {
   id: INITIAL_POINT_ID,
@@ -201,22 +195,17 @@ describe("playback timeline", () => {
     );
     const early = getPlaybackPoseAtTime(timeline, 0.1, [start, straightPath]).pose;
 
-    expect(early.nx).toBeCloseTo(start.nx, 6);
+    expect(early.nx).toBeGreaterThan(start.nx);
     expect(Math.abs(early.heading)).toBeGreaterThan(0);
     expect(Math.abs(early.heading)).toBeLessThan(180);
   });
 
-  it("honors Pedro turnBeforeDriving when cosine scaling is enabled", () => {
-    const point = { ...straightPath, constantHeading: 180 };
-    const timeline = buildPlaybackTimeline(
-      [start, point],
-      [{ id: "s1", kind: "path", pointId: "a" }],
-      { ...ROBOT, cosineScale: true, turnBeforeDriving: true }
-    );
-    const early = getPlaybackPoseAtTime(timeline, 0.1, [start, point]).pose;
-
-    expect(early.nx).toBeCloseTo(start.nx, 6);
-    expect(Math.abs(early.heading)).toBeGreaterThan(0);
+  it("settles small heading errors quickly while driving", () => {
+    const point = { ...straightPath, constantHeading: 3 };
+    const timeline = timelineFor([start, point], [{ id: "s1", kind: "path", pointId: "a" }]);
+    const pose = getPlaybackPoseAtTime(timeline, 0.2, [start, point]).pose;
+    expect(pose.heading).toBeCloseTo(3, 5);
+    expect(pose.nx).toBeGreaterThan(start.nx);
   });
 
   it("only lets timed run actions consume time", () => {
@@ -262,13 +251,13 @@ describe("playback timeline", () => {
     const slow = buildPlaybackTimeline(
       [start, straightPath],
       items,
-      { ...ROBOT, maxAchievableForwardVelocity: 15, maxAchievableStrafeVelocity: 15 }
+      { ...ROBOT, maxForwardVelocity: 15, maxStrafeVelocity: 15 }
     );
 
     expect(slow.totalTime).toBeGreaterThan(fast.totalTime);
   });
 
-  it("reaches Pedro's maximum achievable velocity when the path is long enough", () => {
+  it("reaches the configured forward speed when the path is long enough", () => {
     const longStart = { ...start, nx: 0 };
     const longForwardPath = { ...straightPath, nx: 1, constantHeading: 90 };
     const timeline = buildPlaybackTimeline(
@@ -280,61 +269,43 @@ describe("playback timeline", () => {
 
     expect(path.kind).toBe("path");
     if (path.kind !== "path") return;
-    expect(path.profile.cruiseVelocity).toBeGreaterThan(ROBOT.maxAchievableForwardVelocity * 0.98);
-    expect(path.profile.cruiseVelocity).toBeLessThanOrEqual(ROBOT.maxAchievableForwardVelocity);
+    expect(path.profile.cruiseVelocity).toBeGreaterThan(ROBOT.maxForwardVelocity * 0.98);
+    expect(path.profile.cruiseVelocity).toBeLessThanOrEqual(ROBOT.maxForwardVelocity);
     expect(path.profile.cruiseTime).toBeGreaterThan(0);
   });
 
-  it("applies Pedro velocity and acceleration constraints", () => {
-    const items: AutonSequenceItem[] = [{ id: "s1", kind: "path", pointId: "a" }];
-    const unconstrained = buildPlaybackTimeline([start, straightPath], items, ROBOT);
-    const constrained = buildPlaybackTimeline(
-      [start, straightPath],
-      items,
-      { ...ROBOT, maxVelocityConstraint: 20, maxAccelerationConstraint: 10 }
-    );
-
-    expect(constrained.totalTime).toBeGreaterThan(unconstrained.totalTime);
+  it("shares wheel speed during turns and respects the maximum turn rate", () => {
+    const path = buildPlaybackTimeline(
+      [start, { ...straightPath, constantHeading: 120 }],
+      [{ id: "s1", kind: "path", pointId: "a" }],
+      { ...ROBOT, maxAngularVelocity: 90 }
+    ).segments[0];
+    if (path.kind !== "path") throw new Error("expected a path");
+    const frames = path.simulationFrames;
+    let peak = 0;
+    for (let i = 1; i < frames.length; i++) {
+      const a = frames[i - 1], b = frames[i];
+      const turnRate = (b.heading - a.heading) / (b.time - a.time);
+      peak = Math.max(peak, turnRate);
+      const angle = a.heading * Math.PI / 180;
+      const driveShare = b.velocity * (Math.abs(Math.sin(angle)) + Math.abs(Math.cos(angle))) / 60;
+      expect(driveShare + Math.abs(turnRate) / 90).toBeLessThanOrEqual(1.00001);
+    }
+    expect(peak).toBeGreaterThan(40);
+    expect(peak).toBeLessThanOrEqual(90.00001);
+    expect(frames.at(-1)?.heading).toBeCloseTo(120);
   });
 
-  it("precomputes Pedro's constrained coasting phase", () => {
-    const items: AutonSequenceItem[] = [{ id: "s1", kind: "path", pointId: "a" }];
-    const unconstrained = buildPlaybackTimeline([start, straightPath], items, ROBOT);
-    const constrained = buildPlaybackTimeline(
-      [start, straightPath],
-      items,
-      { ...ROBOT, maxDecelerationConstraint: 8, coastDownToVelocity: 5 }
+  it("uses angular braking and turn rate even for turns in place", () => {
+    const turn = (angularDeceleration: number, maxAngularVelocity: number) => buildPlaybackTimeline(
+      [start, { ...straightPath, nx: start.nx, constantHeading: 90 }],
+      [{ id: "s1", kind: "path", pointId: "a" }],
+      { ...ROBOT, angularDeceleration, maxAngularVelocity }
     );
-
-    expect(constrained.totalTime).toBeGreaterThan(unconstrained.totalTime);
-  });
-
-  it("honors brakeAtEnd when precomputing the endpoint", () => {
-    const items: AutonSequenceItem[] = [{ id: "s1", kind: "path", pointId: "a" }];
-    const braking = buildPlaybackTimeline([start, straightPath], items, ROBOT);
-    const coasting = buildPlaybackTimeline([start, straightPath], items, { ...ROBOT, brakeAtEnd: false });
-    const coastPath = coasting.segments[0];
-
-    expect(coasting.totalTime).toBeLessThan(braking.totalTime);
-    expect(coastPath.kind).toBe("path");
-    if (coastPath.kind !== "path") return;
-    expect(coastPath.simulationFrames.at(-1)?.velocity).toBeGreaterThan(0);
-  });
-
-  it("applies Pedro's brake-aggression bias", () => {
-    const items: AutonSequenceItem[] = [{ id: "s1", kind: "path", pointId: "a" }];
-    const conservative = buildPlaybackTimeline(
-      [start, straightPath],
-      items,
-      { ...ROBOT, brakeAggression: 0.5 }
-    );
-    const overshootBiased = buildPlaybackTimeline(
-      [start, straightPath],
-      items,
-      { ...ROBOT, brakeAggression: 2 }
-    );
-
-    expect(overshootBiased.totalTime).toBeGreaterThan(conservative.totalTime);
+    const fast = turn(720, 180);
+    expect(fast.totalTime).toBeCloseTo(0.75, 1);
+    expect(turn(90, 180).totalTime).toBeGreaterThan(fast.totalTime);
+    expect(turn(720, 45).totalTime).toBeGreaterThanOrEqual(2);
   });
 
   it("decelerates visibly before reaching the endpoint", () => {
@@ -357,7 +328,7 @@ describe("playback timeline", () => {
 
     expect(brakeStart).toBeGreaterThan(0);
     expect(endpoint - brakeStart).toBeGreaterThan(20);
-    expect(frames.at(-1)!.velocity).toBeLessThanOrEqual(ROBOT.velocityConstraint);
+    expect(frames.at(-1)!.velocity).toBeCloseTo(0);
   });
 
   it("applies the configured translational inertia", () => {
@@ -365,14 +336,12 @@ describe("playback timeline", () => {
     const highAcceleration = buildPlaybackTimeline(
       [start, straightPath],
       items,
-      ROBOT,
-      { translationalAcceleration: 120, angularAcceleration: 360 }
+      { ...ROBOT, translationalAcceleration: 120, angularAcceleration: 360 }
     );
     const lowAcceleration = buildPlaybackTimeline(
       [start, straightPath],
       items,
-      ROBOT,
-      { translationalAcceleration: 10, angularAcceleration: 360 }
+      { ...ROBOT, translationalAcceleration: 10, angularAcceleration: 360 }
     );
 
     expect(lowAcceleration.totalTime).toBeGreaterThan(highAcceleration.totalTime);
@@ -384,14 +353,12 @@ describe("playback timeline", () => {
     const slowTurn = buildPlaybackTimeline(
       [start, point],
       items,
-      ROBOT,
-      { translationalAcceleration: 60, angularAcceleration: 90 }
+      { ...ROBOT, translationalAcceleration: 60, angularAcceleration: 90 }
     );
     const fastTurn = buildPlaybackTimeline(
       [start, point],
       items,
-      ROBOT,
-      { translationalAcceleration: 60, angularAcceleration: 720 }
+      { ...ROBOT, translationalAcceleration: 60, angularAcceleration: 720 }
     );
 
     const slowHeading = Math.abs(getPlaybackPoseAtTime(slowTurn, 0.25, [start, point]).pose.heading);
@@ -399,13 +366,12 @@ describe("playback timeline", () => {
     expect(slowHeading).toBeLessThan(fastHeading);
   });
 
-  it("uses Pedro's projected stopping heading to keep constant-heading overshoot bounded", () => {
+  it("brakes at the requested constant heading", () => {
     const point = { ...straightPath, constantHeading: 90 };
     const timeline = buildPlaybackTimeline(
       [start, point],
       [{ id: "s1", kind: "path", pointId: "a" }],
-      ROBOT,
-      { translationalAcceleration: 60, angularAcceleration: 360 }
+      { ...ROBOT, translationalAcceleration: 60, angularAcceleration: 360 }
     );
     const path = timeline.segments[0];
 
@@ -417,7 +383,7 @@ describe("playback timeline", () => {
     expect(Math.max(...headings)).toBeLessThan(92);
   });
 
-  it("keeps heading feedback on the short side of the wrap boundary", () => {
+  it("keeps turns on the short side of the wrap boundary", () => {
     const wrappedStart = { ...start, heading: 170 };
     const point = { ...straightPath, constantHeading: -170 };
     const timeline = buildPlaybackTimeline(
@@ -451,16 +417,16 @@ describe("playback timeline", () => {
     expect(path.simulationFrames[5].heading).toBeGreaterThan(0);
   });
 
-  it("does not confuse natural coasting deceleration with active endpoint braking", () => {
+  it("takes longer when braking is weaker", () => {
     const items: AutonSequenceItem[] = [{ id: "s1", kind: "path", pointId: "a" }];
     const normal = buildPlaybackTimeline([start, straightPath], items, ROBOT);
-    const lowNaturalDeceleration = buildPlaybackTimeline(
+    const weakBraking = buildPlaybackTimeline(
       [start, straightPath],
       items,
-      { ...ROBOT, naturalForwardDeceleration: 5, naturalStrafeDeceleration: 5 }
+      { ...ROBOT, translationalDeceleration: 5 }
     );
 
-    expect(lowNaturalDeceleration.totalTime).toBeCloseTo(normal.totalTime, 6);
+    expect(weakBraking.totalTime).toBeGreaterThan(normal.totalTime);
   });
 });
 

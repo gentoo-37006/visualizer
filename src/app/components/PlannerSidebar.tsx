@@ -9,7 +9,7 @@ import type {
   RefObject,
   ReactNode,
 } from "react";
-import { DEFAULT_ROBOT_CONSTANTS, type RobotConstants, type SavedPose } from "../kotlinAutonFile";
+import type { SavedPose } from "../kotlinAutonFile";
 import type {
   AutonActionMode,
   AutonAlliance,
@@ -29,7 +29,7 @@ import { PoseDetails, type PoseSelection } from "./PosePicker";
 import { savedPoseVariable } from "../kotlinAutonFile";
 import { PointCard } from "./PointCard";
 
-export type SidebarPage = "auton" | "poses" | "constants";
+export type SidebarPage = "auton" | "poses" | "settings";
 
 const UploadPageIcon = () => (
   <svg
@@ -55,7 +55,7 @@ type PlannerSidebarProps = {
   sequenceItems: AutonSequenceItem[];
   autonAlliance: AutonAlliance;
   savedPoses: SavedPose[];
-  robotConstants: RobotConstants;
+  onResetMotion: () => void;
   robotDimensionDrafts: Record<"width" | "length", string>;
   simulationParameterDrafts: Record<keyof SimulationParameters, string>;
   hoverTarget: DragTarget | null;
@@ -71,18 +71,16 @@ type PlannerSidebarProps = {
   pathDropGapIndex: number | null;
   importInputRef: RefObject<HTMLInputElement | null>;
   posesInputRef: RefObject<HTMLInputElement | null>;
-  constantsInputRef: RefObject<HTMLInputElement | null>;
   pointsListRef: RefObject<HTMLDivElement | null>;
   onUndo: () => void;
   onRedo: () => void;
   onAutonAllianceChange: (alliance: AutonAlliance) => void;
-  onImportConstantsClick: () => void;
+  onOpenSettings: () => void;
   onImportPosesClick: () => void;
   onSelectAutonClick: () => void;
   onExportKotlin: () => void;
   onImportKotlin: (event: ChangeEvent<HTMLInputElement>) => void;
   onImportPoses: (event: ChangeEvent<HTMLInputElement>) => void;
-  onImportConstants: (event: ChangeEvent<HTMLInputElement>) => void;
   onSequenceCardPointerDown: (index: number, event: ReactPointerEvent<HTMLDivElement>) => void;
   onSequenceCardPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void;
   onSequenceCardPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void;
@@ -142,7 +140,7 @@ export function PlannerSidebar({
   sequenceItems,
   autonAlliance,
   savedPoses,
-  robotConstants,
+  onResetMotion,
   robotDimensionDrafts,
   simulationParameterDrafts,
   hoverTarget,
@@ -158,18 +156,16 @@ export function PlannerSidebar({
   pathDropGapIndex,
   importInputRef,
   posesInputRef,
-  constantsInputRef,
   pointsListRef,
   onUndo,
   onRedo,
   onAutonAllianceChange,
-  onImportConstantsClick,
+  onOpenSettings,
   onImportPosesClick,
   onSelectAutonClick,
   onExportKotlin,
   onImportKotlin,
   onImportPoses,
-  onImportConstants,
   onSequenceCardPointerDown,
   onSequenceCardPointerMove,
   onSequenceCardPointerUp,
@@ -239,7 +235,7 @@ export function PlannerSidebar({
           ) : sidebarPage === "poses" ? (
             <h2 className={styles.sidebarTitle}>Saved Poses</h2>
           ) : (
-            <h2 className={styles.sidebarTitle}>Constants</h2>
+            <h2 className={styles.sidebarTitle}>Robot Settings</h2>
           )}
           <div className={styles.importExportActions}>
             <span className={styles.deleteAction}>
@@ -287,25 +283,22 @@ export function PlannerSidebar({
               </svg>
             </button>
             <button
-              className={`${styles.secondaryIconButton} ${sidebarPage === "constants" ? styles.activeIconButton : ""}`}
-              onClick={onImportConstantsClick}
-              aria-label="Import Constants"
-              title={sidebarPage === "constants" ? "Import Constants" : "Constants"}
+              className={`${styles.secondaryIconButton} ${sidebarPage === "settings" ? styles.activeIconButton : ""}`}
+              onClick={onOpenSettings}
+              aria-label="Robot settings"
+              title="Robot settings"
             >
-              <span className={styles.pageButtonIconSwap}>
-                <svg className={styles.pageButtonDefaultIcon} width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="4" x2="4" y1="21" y2="14"></line>
-                  <line x1="4" x2="4" y1="10" y2="3"></line>
-                  <line x1="12" x2="12" y1="21" y2="12"></line>
-                  <line x1="12" x2="12" y1="8" y2="3"></line>
-                  <line x1="20" x2="20" y1="21" y2="16"></line>
-                  <line x1="20" x2="20" y1="12" y2="3"></line>
-                  <line x1="1" x2="7" y1="14" y2="14"></line>
-                  <line x1="9" x2="15" y1="8" y2="8"></line>
-                  <line x1="17" x2="23" y1="16" y2="16"></line>
-                </svg>
-                <UploadPageIcon />
-              </span>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <line x1="4" x2="4" y1="21" y2="14"></line>
+                <line x1="4" x2="4" y1="10" y2="3"></line>
+                <line x1="12" x2="12" y1="21" y2="12"></line>
+                <line x1="12" x2="12" y1="8" y2="3"></line>
+                <line x1="20" x2="20" y1="21" y2="16"></line>
+                <line x1="20" x2="20" y1="12" y2="3"></line>
+                <line x1="1" x2="7" y1="14" y2="14"></line>
+                <line x1="9" x2="15" y1="8" y2="8"></line>
+                <line x1="17" x2="23" y1="16" y2="16"></line>
+              </svg>
             </button>
             <button
               className={`${styles.secondaryIconButton} ${sidebarPage === "poses" ? styles.activeIconButton : ""}`}
@@ -340,9 +333,9 @@ export function PlannerSidebar({
             <button
               className={styles.secondaryIconButton}
               onClick={onExportKotlin}
-              disabled={sidebarPage === "constants"}
+              disabled={sidebarPage === "settings"}
               aria-label="Export Kotlin"
-              title={sidebarPage === "constants" ? "Export unavailable" : "Export Kotlin"}
+              title={sidebarPage === "settings" ? "Export unavailable" : "Export Kotlin"}
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2Z"></path>
@@ -353,7 +346,6 @@ export function PlannerSidebar({
             </button>
             <input ref={importInputRef} className={styles.hiddenFileInput} type="file" accept=".kt,text/x-kotlin,text/plain" onChange={onImportKotlin} />
             <input ref={posesInputRef} className={styles.hiddenFileInput} type="file" accept=".kt,text/x-kotlin,text/plain" onChange={onImportPoses} />
-            <input ref={constantsInputRef} className={styles.hiddenFileInput} type="file" accept=".java,text/x-java-source,text/plain" onChange={onImportConstants} />
           </div>
         </div>
       </div>
@@ -518,8 +510,8 @@ export function PlannerSidebar({
       ) : sidebarPage === "poses" ? (
         <SavedPosesPanel savedPoses={savedPoses} />
       ) : (
-        <ConstantsPanel
-          robotConstants={robotConstants}
+        <RobotSettingsPanel
+          onResetMotion={onResetMotion}
           robotDimensionDrafts={robotDimensionDrafts}
           simulationParameterDrafts={simulationParameterDrafts}
           onUpdateRobotDimension={onUpdateRobotDimension}
@@ -825,8 +817,8 @@ function SavedPosesPanel({ savedPoses }: { savedPoses: SavedPose[] }) {
   );
 }
 
-type ConstantsPanelProps = {
-  robotConstants: RobotConstants;
+type RobotSettingsPanelProps = {
+  onResetMotion: () => void;
   robotDimensionDrafts: Record<"width" | "length", string>;
   simulationParameterDrafts: Record<keyof SimulationParameters, string>;
   onUpdateRobotDimension: (key: "width" | "length", value: string) => void;
@@ -835,38 +827,32 @@ type ConstantsPanelProps = {
   onFormatSimulationParameter: (key: keyof SimulationParameters) => void;
 };
 
-function ConstantsPanel({
-  robotConstants,
+function RobotSettingsPanel({
+  onResetMotion,
   robotDimensionDrafts,
   simulationParameterDrafts,
   onUpdateRobotDimension,
   onFormatRobotDimension,
   onUpdateSimulationParameter,
   onFormatSimulationParameter,
-}: ConstantsPanelProps) {
-  // Nothing else on this panel distinguishes a measured value from a placeholder,
-  // so say it outright rather than letting stand-ins read as the team's own tuning.
-  const importedConstantKeys = [
-    "maxAchievableForwardVelocity",
-    "maxAchievableStrafeVelocity",
-    "naturalForwardDeceleration",
-    "naturalStrafeDeceleration",
-    "maxAccelerationConstraint",
-    "maxVelocityConstraint",
-    "maxDecelerationConstraint",
-  ] as const;
-  const isUsingDefaultConstants = importedConstantKeys.every(
-    (key) => robotConstants[key] === DEFAULT_ROBOT_CONSTANTS[key]
-  );
-  const formatConstraint = (value: number | null) => value === null ? "None" : value.toFixed(5);
+}: RobotSettingsPanelProps) {
+  const fields = (labels: Partial<Record<keyof SimulationParameters, string>>) =>
+    (Object.keys(labels) as (keyof SimulationParameters)[]).map((key) => (
+      <label className={styles.inputGroup} key={key}>
+        <span className={styles.inputLabel}>{labels[key]}</span>
+        <input
+          type="text"
+          inputMode="decimal"
+          className={styles.inputField}
+          value={simulationParameterDrafts[key]}
+          onChange={(event) => onUpdateSimulationParameter(key, event.target.value)}
+          onBlur={() => onFormatSimulationParameter(key)}
+        />
+      </label>
+    ));
 
   return (
     <div className={styles.pointsList}>
-      {isUsingDefaultConstants && (
-        <div className={styles.emptyState}>
-          Showing typical values. Import your Pedro v3 Constants.java to plan against the real robot.
-        </div>
-      )}
       <div className={`${styles.poseCard} ${styles.constantsCard}`}>
         <div className={styles.poseName}>Robot Dimensions</div>
         <div className={`${styles.poseCoordRow} ${styles.constantsCoordRow}`}>
@@ -895,154 +881,30 @@ function ConstantsPanel({
         </div>
       </div>
       <div className={`${styles.poseCard} ${styles.constantsCard}`}>
-        <div className={styles.poseName}>Maximum Achievable Velocity</div>
+        <div className={styles.poseName}>Driving</div>
         <div className={`${styles.poseCoordRow} ${styles.constantsCoordRow}`}>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Forward (in/s)</label>
-            <input className={styles.inputField} value={robotConstants.maxAchievableForwardVelocity.toFixed(5)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Strafe (in/s)</label>
-            <input className={styles.inputField} value={robotConstants.maxAchievableStrafeVelocity.toFixed(5)} readOnly />
-          </div>
+          {fields({
+            maxForwardVelocity: "Max forward (in/s)",
+            maxStrafeVelocity: "Max strafe (in/s)",
+            translationalAcceleration: "Acceleration (in/s²)",
+            translationalDeceleration: "Braking (in/s²)",
+          })}
         </div>
       </div>
       <div className={`${styles.poseCard} ${styles.constantsCard}`}>
-        <div className={styles.poseName}>Natural Deceleration</div>
+        <div className={styles.poseName}>Turning</div>
         <div className={`${styles.poseCoordRow} ${styles.constantsCoordRow}`}>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Forward (in/s²)</label>
-            <input className={styles.inputField} value={robotConstants.naturalForwardDeceleration.toFixed(5)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Strafe (in/s²)</label>
-            <input className={styles.inputField} value={robotConstants.naturalStrafeDeceleration.toFixed(5)} readOnly />
-          </div>
+          {fields({
+            maxAngularVelocity: "Max turn rate (°/s)",
+            angularAcceleration: "Acceleration (°/s²)",
+            angularDeceleration: "Braking (°/s²)",
+          })}
         </div>
       </div>
-      <div className={`${styles.poseCard} ${styles.constantsCard}`}>
-        <div className={styles.poseName}>Path Constraints</div>
-        <div className={`${styles.poseCoordRow} ${styles.constantsCoordRow}`}>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Acceleration (in/s²)</label>
-            <input className={styles.inputField} value={formatConstraint(robotConstants.maxAccelerationConstraint)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Velocity (in/s)</label>
-            <input className={styles.inputField} value={formatConstraint(robotConstants.maxVelocityConstraint)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Deceleration (in/s²)</label>
-            <input className={styles.inputField} value={formatConstraint(robotConstants.maxDecelerationConstraint)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Coast Down To (in/s)</label>
-            <input className={styles.inputField} value={robotConstants.coastDownToVelocity.toFixed(5)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Brake Aggression</label>
-            <input className={styles.inputField} value={robotConstants.brakeAggression.toFixed(5)} readOnly />
-          </div>
-        </div>
-      </div>
-      <div className={`${styles.poseCard} ${styles.constantsCard}`}>
-        <div className={styles.poseName}>Simulated Inertia</div>
-        <div className={`${styles.poseCoordRow} ${styles.constantsCoordRow}`}>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Translation (in/s²)</label>
-            <input
-              type="text"
-              inputMode="decimal"
-              className={styles.inputField}
-              value={simulationParameterDrafts.translationalAcceleration}
-              onChange={(event) => onUpdateSimulationParameter("translationalAcceleration", event.target.value)}
-              onBlur={() => onFormatSimulationParameter("translationalAcceleration")}
-            />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Rotation (deg/s²)</label>
-            <input
-              type="text"
-              inputMode="decimal"
-              className={styles.inputField}
-              value={simulationParameterDrafts.angularAcceleration}
-              onChange={(event) => onUpdateSimulationParameter("angularAcceleration", event.target.value)}
-              onBlur={() => onFormatSimulationParameter("angularAcceleration")}
-            />
-          </div>
-        </div>
-      </div>
-      <div className={`${styles.poseCard} ${styles.constantsCard}`}>
-        <div className={styles.poseName}>Heading Control</div>
-        <div className={`${styles.poseCoordRow} ${styles.constantsCoordRow}`}>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Feedback kP</label>
-            <input className={styles.inputField} value={robotConstants.headingFeedback.toFixed(5)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Static Feedforward</label>
-            <input className={styles.inputField} value={robotConstants.headingStaticFeedforward.toFixed(5)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Brake Linear</label>
-            <input className={styles.inputField} value={robotConstants.headingBrakeLinear.toFixed(5)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Brake Quadratic</label>
-            <input className={styles.inputField} value={robotConstants.headingBrakeQuadratic.toFixed(5)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Drive Ratio</label>
-            <input className={styles.inputField} value={robotConstants.headingDriveRatio.toFixed(5)} readOnly />
-          </div>
-        </div>
-      </div>
-      <div className={`${styles.poseCard} ${styles.constantsCard}`}>
-        <div className={styles.poseName}>Foresight Behavior</div>
-        <div className={`${styles.poseCoordRow} ${styles.constantsCoordRow}`}>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Cosine Scale</label>
-            <input className={styles.inputField} value={robotConstants.cosineScale ? "Enabled" : "Disabled"} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Turn Before Driving</label>
-            <input className={styles.inputField} value={robotConstants.turnBeforeDriving ? "Enabled" : "Disabled"} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Brake at End</label>
-            <input className={styles.inputField} value={robotConstants.brakeAtEnd ? "Enabled" : "Disabled"} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Heading Tolerance (deg)</label>
-            <input className={styles.inputField} value={robotConstants.headingDeviationTolerance.toFixed(5)} readOnly />
-          </div>
-        </div>
-      </div>
-      <div className={`${styles.poseCard} ${styles.constantsCard}`}>
-        <div className={styles.poseName}>End Constraints</div>
-        <div className={`${styles.poseCoordRow} ${styles.constantsCoordRow}`}>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Parametric T</label>
-            <input className={styles.inputField} value={robotConstants.parametricTConstraint.toFixed(5)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Heading (deg)</label>
-            <input className={styles.inputField} value={robotConstants.headingConstraint.toFixed(5)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Translation (in)</label>
-            <input className={styles.inputField} value={robotConstants.translationalConstraint.toFixed(5)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Velocity (in/s)</label>
-            <input className={styles.inputField} value={robotConstants.velocityConstraint.toFixed(5)} readOnly />
-          </div>
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Timeout (ms)</label>
-            <input className={styles.inputField} value={robotConstants.timeoutConstraint.toFixed(1)} readOnly />
-          </div>
-        </div>
-      </div>
+      <button type="button" className={styles.addButton} onClick={onResetMotion}>
+        Reset motion to defaults
+      </button>
+      <div className={styles.emptyState}>Settings are saved in this browser. Use measured speeds and positive acceleration and braking rates.</div>
     </div>
   );
 }
