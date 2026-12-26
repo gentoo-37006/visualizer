@@ -621,6 +621,7 @@ export const serializePathPlannerKotlin = (
       const segments = getPathSegments(point);
       const resolvedSegments = resolvePathSegments(previousPoint, segments);
       const segmentDeclarations = resolvedSegments.map((resolved, segmentIndex) => {
+        const modifiers = segments[segmentIndex].segmentModifiers ?? "";
         const segmentStart = segmentIndex === 0 ? previousPoint : segments[segmentIndex - 1];
         const startPose = formatKotlinPose(
           segmentStart,
@@ -629,11 +630,11 @@ export const serializePathPlannerKotlin = (
         );
         const endPose = formatKotlinPose(segments[segmentIndex], savedPoses);
         if (!resolved.control1 || !resolved.control2) {
-          return `    Linear(\n        ${startPose},\n        ${endPose},\n    ),`;
+          return `    Linear(\n        ${startPose},\n        ${endPose},\n    )${modifiers},`;
         }
         const control1 = formatKotlinPose({ nx: resolved.control1.x, ny: resolved.control1.y }, []);
         const control2 = formatKotlinPose({ nx: resolved.control2.x, ny: resolved.control2.y }, []);
-        return `    Spline(\n        ${startPose},\n        ${control1},\n        ${control2},\n        ${endPose},\n    ),`;
+        return `    Spline(\n        ${startPose},\n        ${control1},\n        ${control2},\n        ${endPose},\n    )${modifiers},`;
       });
       const headingMode = point.headingMode ?? "constant";
       const linearStartT = point.linearStartT ?? 0;
@@ -650,7 +651,7 @@ export const serializePathPlannerKotlin = (
 
       return `val ${pathName} = Path(
 ${segmentDeclarations.join("\n")}
-).${headingCall}`;
+).${headingCall}${point.pathModifiers ?? ""}`;
     })
     .join("\n\n");
 
@@ -727,9 +728,66 @@ const parseKotlinPose = (arg: string, savedPoses: SavedPose[]): ParsedPoseRefere
   };
 };
 
-export const parsePathPlannerKotlin = (contents: string, savedPoses: SavedPose[] = []): ParsedKotlinAuton | null => {
+// Keep arbitrary Kotlin expressions opaque to the geometry and action parsers.
+// A modifier may contain nested lambdas, calls, comments, or quoted delimiters.
+const extractModifierCalls = (source: string) => {
+  const calls: string[] = [];
+  const tokens = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\.\s*modifiers\s*[{(]|[{}()]/g;
+  let contents = "";
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = tokens.exec(source))) {
+    if (match[0].startsWith("/")) {
+      contents += source.slice(cursor, match.index) + " ";
+      cursor = tokens.lastIndex;
+      continue;
+    }
+    if (!match[0].startsWith(".")) continue;
+    const start = match.index;
+    const open = match[0].at(-1);
+    const close = open === "{" ? "}" : ")";
+    let depth = 1;
+    while (depth && (match = tokens.exec(source))) {
+      const delimiter = match[0].at(-1);
+      if (match[0].startsWith("/") || match[0].startsWith('"') || match[0].startsWith("'")) continue;
+      if (delimiter === open) depth++;
+      if (delimiter === close) depth--;
+    }
+    if (depth) return null;
+    contents += source.slice(cursor, start) + `.modifiers(${calls.length})`;
+    cursor = tokens.lastIndex;
+    calls.push(source.slice(start, cursor));
+  }
+  return { contents: contents + source.slice(cursor), calls };
+};
+
+export const parsePathPlannerKotlin = (source: string, savedPoses: SavedPose[] = []): ParsedKotlinAuton | null => {
+  const extracted = extractModifierCalls(source);
+  if (!extracted) return null;
+  const { contents, calls } = extracted;
+
+  // Read only calls chained to this constructor or path reference.
+  const readChain = (text: string, offset: number) => {
+    let modifiers = "";
+    let heading: { name: string; args: string } | undefined;
+    const method = /\s*\.\s*(\w+)\s*\(/y;
+    method.lastIndex = offset;
+    let match: RegExpExecArray | null;
+    while ((match = method.exec(text))) {
+      const end = findMatchingParen(text, method.lastIndex - 1);
+      if (end < 0) break;
+      if (match[1] === "modifiers") {
+        modifiers += calls[Number(text.slice(method.lastIndex, end))] ?? "";
+      } else if (match[1].endsWith("Heading")) {
+        heading = { name: match[1], args: text.slice(method.lastIndex, end) };
+      }
+      method.lastIndex = end + 1;
+    }
+    return { modifiers, heading };
+  };
+
   type ParsedBuilderCall =
-    | { kind: "path"; pathName: string; triggers: PathActionTrigger[] }
+    | { kind: "path"; pathName: string; triggers: PathActionTrigger[]; modifiers: string }
     | {
         kind: "action";
         id: string;
@@ -739,7 +797,9 @@ export const parsePathPlannerKotlin = (contents: string, savedPoses: SavedPose[]
       };
   type ParsedPath = {
     name: string;
+    modifiers: string;
     curves: Array<{
+      modifiers: string;
       pathGeometry: "linear" | "spline";
       poses: ParsedPoseReference[];
     }>;
@@ -776,16 +836,14 @@ export const parsePathPlannerKotlin = (contents: string, savedPoses: SavedPose[]
       return [{
         pathGeometry: curveMatch[1] === "Linear" ? "linear" as const : "spline" as const,
         poses: poses as ParsedPoseReference[],
+        modifiers: readChain(arg, curveCloseParenIndex + 1).modifiers,
       }];
     });
     if (curves.length === 0 || curves.length !== args.length) {
       pathRegex.lastIndex = closeParenIndex + 1;
       continue;
     }
-    const afterPath = contents.slice(closeParenIndex + 1, closeParenIndex + 160);
-    const headingMatch = afterPath.match(
-      /^\s*\.\s*(constantHeading|linearHeading|tangentHeading|reversedTangentHeading)\s*\(([^)]*)\)/
-    );
+    const { heading, modifiers } = readChain(contents, closeParenIndex + 1);
 
     let headingMode: HeadingInterpolation = "constant";
     let constantHeading = 0;
@@ -795,9 +853,9 @@ export const parsePathPlannerKotlin = (contents: string, savedPoses: SavedPose[]
     let linearEndT = 1;
     let tangentReversed = false;
 
-    if (headingMatch?.[1] === "linearHeading") {
+    if (heading?.name === "linearHeading") {
       headingMode = "linear";
-      const values = headingMatch[2]
+      const values = heading.args
         .split(",")
         .map((value) => parseFloat(value.trim()))
         .filter((value) => !Number.isNaN(value));
@@ -805,15 +863,15 @@ export const parsePathPlannerKotlin = (contents: string, savedPoses: SavedPose[]
       endHeading = normalizeHeading(values[1] ?? 0);
       linearStartT = Math.max(0, Math.min(1, values[2] ?? 0));
       linearEndT = Math.max(0, Math.min(1, values[3] ?? 1));
-    } else if (headingMatch?.[1] === "tangentHeading" || headingMatch?.[1] === "reversedTangentHeading") {
+    } else if (heading?.name === "tangentHeading" || heading?.name === "reversedTangentHeading") {
       headingMode = "tangential";
-      tangentReversed = headingMatch[1] === "reversedTangentHeading";
-    } else if (headingMatch?.[1] === "constantHeading") {
-      const value = parseFloat(headingMatch[2].trim());
+      tangentReversed = heading.name === "reversedTangentHeading";
+    } else if (heading?.name === "constantHeading") {
+      const value = parseFloat(heading.args.trim());
       constantHeading = normalizeHeading(Number.isNaN(value) ? 0 : value);
     }
 
-    pathDefinitions.set(name, { name, curves, headingMode, constantHeading, startHeading, endHeading, linearStartT, linearEndT, tangentReversed });
+    pathDefinitions.set(name, { name, curves, modifiers, headingMode, constantHeading, startHeading, endHeading, linearStartT, linearEndT, tangentReversed });
     pathRegex.lastIndex = closeParenIndex + 1;
   }
 
@@ -844,7 +902,8 @@ export const parsePathPlannerKotlin = (contents: string, savedPoses: SavedPose[]
               actionName,
             };
           });
-        builderCalls.push({ kind: "path", pathName, triggers });
+        const { modifiers } = readChain(callContents, callContents.indexOf(pathName) + pathName.length);
+        builderCalls.push({ kind: "path", pathName, triggers, modifiers });
       }
       builderCallRegex.lastIndex = closeParenIndex + 1;
       continue;
@@ -873,8 +932,11 @@ export const parsePathPlannerKotlin = (contents: string, savedPoses: SavedPose[]
   // ends up driving a path the robot is not standing at the start of.
   type FollowedPath = { path: ParsedPath; triggers: PathActionTrigger[] };
   const followedPaths = builderCalls
-    .filter((call): call is { kind: "path"; pathName: string; triggers: PathActionTrigger[] } => call.kind === "path")
-    .map((call) => ({ path: pathDefinitions.get(call.pathName), triggers: call.triggers }))
+    .filter((call): call is { kind: "path"; pathName: string; triggers: PathActionTrigger[]; modifiers: string } => call.kind === "path")
+    .map((call) => {
+      const path = pathDefinitions.get(call.pathName);
+      return { path: path && { ...path, modifiers: path.modifiers + call.modifiers }, triggers: call.triggers };
+    })
     .filter((followed): followed is FollowedPath => Boolean(followed.path));
   const orderedPaths: FollowedPath[] =
     followedPaths.length > 0
@@ -909,6 +971,7 @@ export const parsePathPlannerKotlin = (contents: string, savedPoses: SavedPose[]
         ny: endPose.ny,
         poseName: endPose.poseName,
         pathGeometry: curve.pathGeometry,
+        segmentModifiers: curve.modifiers || undefined,
         ...(curve.pathGeometry === "spline"
           ? {
               startControlOffsetNx: curve.poses[1].nx - startPose.nx,
@@ -945,6 +1008,8 @@ export const parsePathPlannerKotlin = (contents: string, savedPoses: SavedPose[]
       tangentReversed: path.tangentReversed,
       pathGeometry: finalSegment.pathGeometry,
       segmentId: finalSegment.id,
+      segmentModifiers: finalSegment.segmentModifiers,
+      pathModifiers: path.modifiers || undefined,
       startControlOffsetNx: finalSegment.startControlOffsetNx,
       startControlOffsetNy: finalSegment.startControlOffsetNy,
       endControlOffsetNx: finalSegment.endControlOffsetNx,

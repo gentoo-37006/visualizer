@@ -73,6 +73,8 @@ describe("auton draft persistence", () => {
           locked: false,
           pathGeometry: "spline",
           segmentId: "final-segment",
+          pathModifiers: ".modifiers { pathSkip at false }",
+          segmentModifiers: ".modifiers { maxVelocityConstraint at 10.0 }",
           headingMode: "linear",
           startHeading: 10,
           endHeading: -20,
@@ -85,6 +87,7 @@ describe("auton draft persistence", () => {
           controlPoints: [
             {
               id: "segment-1",
+              segmentModifiers: ".modifiers { brakeAtEnd at true }",
               nx: 0.4,
               ny: 0.4,
               pathGeometry: "linear",

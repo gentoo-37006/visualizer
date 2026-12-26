@@ -4,6 +4,7 @@ export type ControlPoint = {
   ny: number;
   poseName?: string;
   pathGeometry?: PathGeometry;
+  segmentModifiers?: string;
   startControlOffsetNx?: number;
   startControlOffsetNy?: number;
   endControlOffsetNx?: number;
@@ -46,7 +47,10 @@ export type Point = {
   tangentReversed?: boolean;
   /** Geometry of the final segment; earlier segments live in controlPoints. */
   pathGeometry?: PathGeometry;
+  segmentModifiers?: string;
   segmentId?: string;
+  /** Imported Kotlin calls, kept separately from the final segment. */
+  pathModifiers?: string;
   startControlOffsetNx?: number;
   startControlOffsetNy?: number;
   endControlOffsetNx?: number;

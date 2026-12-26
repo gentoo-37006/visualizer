@@ -92,8 +92,11 @@ back to typical FTC drivetrain numbers and says so on that page.
 terms of `Constants.HALF_WIDTH` / `Constants.HALF_LENGTH`, and offers them as
 presets for the start pose.
 
-**Auton** round-trips the routine itself. A point that lands on an imported pose
-is written as `Poses.START_…` rather than raw coordinates, so the generated code
+**Auton** preserves imported `.modifiers { ... }` calls on each `Path`, `Linear`,
+and `Spline` through edits and draft reloads. The planner exports the Kotlin
+expressions unchanged and does not evaluate them during simulation.
+
+A point that lands on an imported pose is written as `Poses.START_…` rather than raw coordinates, so the generated code
 keeps referring to your constants:
 
 ```kotlin

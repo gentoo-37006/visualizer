@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { applyPathSegments, getPathSegments } from "../plannerUtils";
 import {
   DEFAULT_ROBOT_CONSTANTS,
   parsePathPlannerKotlin,
@@ -24,6 +25,49 @@ const roundTrip = (source: string, savedPoses: SavedPose[] = []) => {
 };
 
 describe("path planner kotlin round trip", () => {
+  it("keeps Kotlin modifiers on their original paths and segments through edits", () => {
+    const first = ".modifiers { maxVelocityConstraint at 10.0 }";
+    const last = `.modifiers {
+        // Delimiters in comments must be ignored: } )
+        maxVelocityConstraint at limits.getOrElse("}") { minOf(10.0, speed) }
+    }`;
+    const path = ".modifiers { pathSkip at false }.modifiers { brakeAtEnd at true }";
+    const source = `val approach = Path(
+    Linear(Pose(0.0, 0.0), Pose(10.0, 0.0))${first},
+    Spline(Pose(10.0, 0.0), Pose(20.0, 0.0), Pose(30.0, 0.0), Pose(40.0, 0.0))${last},
+)${path}.linearHeading(0.0, 90.0)
+val park = Path(Linear(Pose(40.0, 0.0), Pose(50.0, 0.0))).tangentHeading()
+autonSequence(Alliance.BLUE)
+    .path(approach.submitAt(0.5, Actions.INTAKE))
+    .path(park)`;
+    const parsed = parsePathPlannerKotlin(source)!;
+    const point = parsed.points[1];
+    const segments = getPathSegments(point);
+    segments[1].nx = 0.8;
+    parsed.points[1] = applyPathSegments(point, segments);
+    const output = serializePathPlannerKotlin(parsed.points, [], parsed.sequenceItems, parsed);
+    expect(output).toContain(`)${first},`);
+    expect(output).toContain(`)${last},`);
+    expect(output).toContain(`).linearHeading(0.0, 90.0)${path}`);
+    expect(output).toContain(".submitAt(0.5, Actions.INTAKE)");
+    expect(output.match(/\.modifiers/g)).toHaveLength(4);
+    expect(roundTrip(output)).toBe(output);
+  });
+
+  it("isolates modifiers on repeated path calls and preserves older modifier arguments", () => {
+    const source = `val loop = Path(Linear(Pose(0.0, 0.0), Pose(10.0, 0.0)))
+    .constantHeading(0.0) // .modifiers { ignored }
+    .modifiers(foresightConfig.pathSkip.at(false))
+autonSequence(Alliance.RED)
+    .path(loop.modifiers { maxVelocityConstraint at 10.0 })
+    .path(loop.modifiers { maxVelocityConstraint at 20.0 })`;
+    const output = roundTrip(source);
+    const paths = parsePathPlannerKotlin(output)!.points.slice(1);
+    expect(paths.map((point) => point.pathModifiers)).toEqual([10, 20].map((limit) =>
+      `.modifiers(foresightConfig.pathSkip.at(false)).modifiers { maxVelocityConstraint at ${limit}.0 }`
+    ));
+  });
+
   it("preserves pose coordinates and headings to the hundredth", () => {
     const source = `val precise = Path(
     Spline(

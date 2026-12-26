@@ -180,6 +180,7 @@ const sanitizeControlPoint = (value: unknown): ControlPoint | null => {
     nx,
     ny,
     ...(typeof candidate.poseName === "string" ? { poseName: candidate.poseName } : {}),
+    ...(typeof candidate.segmentModifiers === "string" ? { segmentModifiers: candidate.segmentModifiers } : {}),
     ...(candidate.pathGeometry === "linear" || candidate.pathGeometry === "spline"
       ? { pathGeometry: candidate.pathGeometry }
       : {}),
@@ -271,6 +272,8 @@ const sanitizePoint = (value: unknown, index: number): Point | null => {
     ...(linearEndT !== null ? { linearEndT } : {}),
     ...(candidate.tangentReversed === true ? { tangentReversed: true } : {}),
     ...(index > 0 ? { pathGeometry } : {}),
+    ...(typeof candidate.pathModifiers === "string" ? { pathModifiers: candidate.pathModifiers } : {}),
+    ...(typeof candidate.segmentModifiers === "string" ? { segmentModifiers: candidate.segmentModifiers } : {}),
     ...(typeof candidate.segmentId === "string" && candidate.segmentId ? { segmentId: candidate.segmentId } : {}),
     ...(isFiniteNumber(finalLegacyNode?.controlOffsetNx ?? candidate.startControlOffsetNx)
       ? { startControlOffsetNx: finalLegacyNode?.controlOffsetNx ?? candidate.startControlOffsetNx }
