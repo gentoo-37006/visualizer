@@ -74,9 +74,11 @@ export const getPlaybackActionMarkers = (timeline: PlaybackTimeline): PlaybackAc
       const frameEnd = segment.simulationFrames[frameIndex];
       const frameStart = segment.simulationFrames[Math.max(0, frameIndex - 1)];
       const frameProgress = frameEnd.distance > frameStart.distance ? clamp01((distance - frameStart.distance) / (frameEnd.distance - frameStart.distance)) : 0;
+      const triggerTime = interpolateNumber(frameStart.time, frameEnd.time, frameProgress);
+      if (triggerTime > segment.duration) return [];
       return [{
         id: `${segmentIndex}-${trigger.id}`,
-        time: segment.startTime + interpolateNumber(frameStart.time, frameEnd.time, frameProgress),
+        time: segment.startTime + triggerTime,
         label: `${trigger.mode === "remove" ? "Remove" : "Submit"} ${trigger.actionName} (${segment.point.name ?? "Path"}, ${(fraction * 100).toFixed(1)}% of distance)`,
       }];
     });
@@ -331,7 +333,8 @@ export const buildPlaybackTimeline = (
     const previousPoint = points[pointIndex - 1];
     if (!point || !previousPoint) return;
 
-    const positionSamples = samplePathSegmentsWithParameters(previousPoint, getPathSegments(point), 64)
+    const pathStart = { ...previousPoint, nx: currentPose.nx, ny: currentPose.ny };
+    const positionSamples = samplePathSegmentsWithParameters(pathStart, getPathSegments(point), 64)
       .map((sample) => ({ ...sample, nx: sample.x, ny: sample.y }));
     const cumulativeDistances = [0];
     positionSamples.slice(1).forEach((sample, index) => {
@@ -371,9 +374,10 @@ export const buildPlaybackTimeline = (
       );
       const profile = simulation.profile;
       const simulationFrames = simulation.frames;
-      const duration = Math.max(simulationFrames[simulationFrames.length - 1]?.time ?? 0, 0.001);
+      const fullDuration = Math.max(simulationFrames.at(-1)?.time ?? 0, 0.001);
+      const duration = item.timeout && item.timeout > 0 ? Math.min(item.timeout, fullDuration) : fullDuration;
 
-      segments.push({
+      const segment: PlaybackSegment = {
         kind: "path",
         startTime: elapsedTime,
         duration,
@@ -382,8 +386,13 @@ export const buildPlaybackTimeline = (
         cumulativeDistances,
         profile,
         simulationFrames,
-      });
+      };
+      segments.push(segment);
       elapsedTime += duration;
+      if (duration < fullDuration) {
+        currentPose = pathPoseAtTime(segment, duration, currentPose);
+        return;
+      }
       const finalSimulatedHeading = simulationFrames[simulationFrames.length - 1]?.heading;
       currentPose = {
         ...(samples[samples.length - 1] ?? currentPose),
@@ -425,6 +434,10 @@ export const getPlaybackPoseAtTime = (
   }
 
   const segmentTime = clampedPlaybackTime - activeSegment.startTime;
+  return { pose: pathPoseAtTime(activeSegment, segmentTime, initialPose), activeSegment };
+};
+
+function pathPoseAtTime(activeSegment: Extract<PlaybackSegment, { kind: "path" }>, segmentTime: number, initialPose: PlaybackPose): PlaybackPose {
   const foundFrameEndIndex = findFirstIndexAtOrAfter(
     activeSegment.simulationFrames.length,
     (index) => activeSegment.simulationFrames[index].time,
@@ -453,15 +466,12 @@ export const getPlaybackPoseAtTime = (
   const heading = interpolateHeading(frameStart.heading, frameEnd.heading, frameT);
 
   return {
-    pose: {
-      nx: interpolateNumber(startSample.nx, endSample.nx, localT),
-      ny: interpolateNumber(startSample.ny, endSample.ny, localT),
-      heading,
-      color: activeSegment.point.color,
-    },
-    activeSegment,
+    nx: interpolateNumber(startSample.nx, endSample.nx, localT),
+    ny: interpolateNumber(startSample.ny, endSample.ny, localT),
+    heading,
+    color: activeSegment.point.color,
   };
-};
+}
 
 /**
  * Whether the robot's whole footprint fits inside the field walls at a pose.

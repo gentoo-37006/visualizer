@@ -40,6 +40,25 @@ const straightPath: Point = {
   constantHeading: 0,
 };
 
+it("cuts off motion and later triggers and waits at the timeout pose", () => {
+  const points = [start, { ...straightPath, actionTriggers: [
+    { id: "late", mode: "submit" as const, actionName: "INTAKE", t: 0.9 },
+  ] }];
+  const path = { kind: "path" as const, id: "drive", pointId: straightPath.id };
+  const full = buildPlaybackTimeline(points, [path], ROBOT);
+  const timeout = full.totalTime / 3;
+  const timeline = buildPlaybackTimeline(points, [{ ...path, timeout },
+    { kind: "action", id: "wait", mode: "run", name: "WAIT", timeout: 1 }], ROBOT);
+  expect(timeline.totalTime).toBeCloseTo(timeout + 1);
+  expect(getPlaybackActionMarkers(full)).toHaveLength(1);
+  expect(getPlaybackActionMarkers(timeline)).toHaveLength(0);
+  expect(getPlaybackPoseAtTime(timeline, timeout + 0.5, points).pose)
+    .toEqual(getPlaybackPoseAtTime(full, timeout, points).pose);
+  for (const limit of [0, full.totalTime + 1]) {
+    expect(buildPlaybackTimeline(points, [{ ...path, timeout: limit }], ROBOT).totalTime).toBe(full.totalTime);
+  }
+});
+
 const timelineFor = (points: Point[], items: AutonSequenceItem[]) =>
   buildPlaybackTimeline(points, items, ROBOT);
 

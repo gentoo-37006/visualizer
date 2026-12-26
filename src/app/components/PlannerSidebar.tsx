@@ -119,6 +119,7 @@ type PlannerSidebarProps = {
   onActionNameChange: (id: string, name: string) => void;
   onActionModeChange: (id: string, mode: AutonActionMode) => void;
   onActionTimeoutChange: (id: string, timeout: string) => void;
+  onPathTimeoutChange: (id: string, timeout: number) => void;
   onRemoveAction: (id: string) => void;
   pathDurations: Map<string, number>;
   outOfBoundsPointIds: Set<string>;
@@ -199,6 +200,7 @@ export function PlannerSidebar({
   onActionNameChange,
   onActionModeChange,
   onActionTimeoutChange,
+  onPathTimeoutChange,
   onRemoveAction,
   pathDurations,
   outOfBoundsPointIds,
@@ -218,7 +220,7 @@ export function PlannerSidebar({
     onClearAuton();
   };
 
-  const displayedSequenceItems = sequenceItems.length > 0
+  const displayedSequenceItems: AutonSequenceItem[] = sequenceItems.length > 0
     ? sequenceItems
     : points.slice(1).map((point) => ({ id: `fallback-${point.id}`, kind: "path" as const, pointId: point.id }));
   const lastVisibleSequenceIndex = displayedSequenceItems.reduce<number | null>((lastIndex, item, sequenceIndex) => {
@@ -433,6 +435,8 @@ export function PlannerSidebar({
                   onPointerCancel={onSequenceCardPointerCancel}
                 >
                   <PathPointCard
+                    timeout={item.timeout ?? 0}
+                    onTimeoutChange={seconds => onPathTimeoutChange(item.id, seconds)}
                     savedPoses={savedPoses}
                     onPoseChange={onPoseChange}
                     point={point}
@@ -665,6 +669,8 @@ type PathPointCardProps = {
   point: Point;
   index: number;
   duration?: number;
+  timeout: number;
+  onTimeoutChange: (seconds: number) => void;
   isOutOfBounds?: boolean;
   hoverTarget: DragTarget | null;
   activeTarget: DragTarget | null;
@@ -705,6 +711,8 @@ function PathPointCard({
   point,
   index,
   duration,
+  timeout,
+  onTimeoutChange,
   isOutOfBounds,
   hoverTarget,
   activeTarget,
@@ -738,6 +746,8 @@ function PathPointCard({
     <PointCard
       index={index}
       duration={duration}
+      timeout={timeout}
+      onTimeoutChange={onTimeoutChange}
       isOutOfBounds={isOutOfBounds}
       name={point.name ?? `path${index}`}
       poseName={point.poseName}

@@ -1764,6 +1764,12 @@ export default function PathPlannerPage() {
           onActionNameChange={handleActionNameChange}
           onActionModeChange={handleActionModeChange}
           onActionTimeoutChange={handleActionTimeoutChange}
+          onPathTimeoutChange={(id, timeout) => {
+            pushCurrentSnapshot();
+            setPlannerSequenceItems(items => items.map(item =>
+              item.id === id && item.kind === "path" ? { ...item, timeout: timeout || undefined } : item
+            ));
+          }}
           onRemoveAction={handleRemoveAction}
           onClearAuton={handleClearAuton}
           onMirrorAuton={handleMirrorAuton}

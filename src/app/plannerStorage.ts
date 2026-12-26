@@ -310,7 +310,9 @@ const sanitizeSequenceItem = (value: unknown, unclaimedPointIds: Set<string>): A
 
   if (candidate.kind === "path") {
     return typeof candidate.pointId === "string" && unclaimedPointIds.delete(candidate.pointId)
-      ? { id, kind: "path", pointId: candidate.pointId }
+      ? { id, kind: "path", pointId: candidate.pointId,
+          timeout: isFiniteNumber(candidate.timeout) && candidate.timeout > 0
+            ? candidate.timeout : undefined }
       : null;
   }
 

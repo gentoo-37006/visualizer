@@ -23,6 +23,15 @@ const roundTrip = (source: string, savedPoses: SavedPose[] = []) => {
 };
 
 describe("path planner kotlin round trip", () => {
+  it("preserves path timeouts with or without triggers and drops explicit zeros", () => {
+    const source = "val route = Path(Linear(Pose(0.0, 0.0), Pose(12.0, 0.0))).tangentHeading()\nautonSequence(Alliance.RED)";
+    expect(roundTrip(source + ".path(route, 0.0)")).toBe(roundTrip(source + ".path(route)"));
+    expect(roundTrip(source + ".path(route, 2.0)")).toContain(".path(route, 2.0)");
+    const output = roundTrip(source + ".path(path = route.submitAt(0.5, Actions.INTAKE), timeoutSeconds = 1.25)");
+    expect(output).toMatch(/\.submitAt\(0\.5, Actions\.INTAKE\),\s+1\.25\s*\)/);
+    expect(roundTrip(output)).toBe(output);
+  });
+
   it("preserves independently adjusted tangent lengths between two lines", () => {
     const output = roundTrip(`val route = Path(
     Linear(Pose(0.0, 0.0), Pose(12.0, 0.0)),

@@ -13,6 +13,8 @@ import type { SavedPose } from "../kotlinAutonFile";
 type PointCardProps = {
   index: number;
   duration?: number;
+  timeout?: number;
+  onTimeoutChange?: (seconds: number) => void;
   isOutOfBounds?: boolean;
   name: string;
   poseName?: string;
@@ -75,6 +77,8 @@ type PointCardProps = {
 export function PointCard({
   index,
   duration,
+  timeout = 0,
+  onTimeoutChange,
   isOutOfBounds = false,
   name,
   poseName,
@@ -126,6 +130,7 @@ export function PointCard({
 }: PointCardProps) {
   const [editingAxis, setEditingAxis] = useState<"x" | "y" | "heading" | PathHeadingField | null>(null);
   const [draftPathHeading, setDraftPathHeading] = useState("");
+  const [draftTimeout, setDraftTimeout] = useState<string | null>(null);
   const [editingActionTrigger, setEditingActionTrigger] = useState<string | null>(null);
   const [draftActionT, setDraftActionT] = useState("");
   const [draggingControlIndex, setDraggingControlIndex] = useState<number | null>(null);
@@ -551,6 +556,26 @@ export function PointCard({
                 </Select>
               </div>
             )}
+            <label className={styles.inputGroup}>
+              <span className={styles.inputLabel}>Timeout (s)</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                className={styles.inputField}
+                value={draftTimeout ?? (Number.isInteger(timeout) ? timeout.toFixed(1) : String(timeout))}
+                onChange={event => {
+                  if (isNumericDraft(event.target.value)) setDraftTimeout(event.target.value);
+                }}
+                onBlur={event => {
+                  const seconds = Math.max(0, Number(event.target.value));
+                  if (Number.isFinite(seconds) && seconds !== timeout) onTimeoutChange?.(seconds);
+                  setDraftTimeout(null);
+                }}
+                onKeyDown={event => {
+                  if (event.key === "Enter") event.currentTarget.blur();
+                }}
+              />
+            </label>
           </>
         )}
       </div>

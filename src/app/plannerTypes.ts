@@ -74,6 +74,7 @@ export type AutonActionItem = {
 export type AutonPathItem = {
   id: string;
   kind: "path";
+  timeout?: number;
   pointId: string;
 };
 
