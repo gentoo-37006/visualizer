@@ -253,7 +253,7 @@ function pathSpeedLimits(samples: MotionSample[], distances: number[], limits: S
   // Estimate changes in curvature over inches, not sample intervals. A tiny
   // interval at a spline join otherwise acts like a near-zero speed limit.
   const length = distances.at(-1) ?? 0;
-  const span = Math.min(3, length / 2);
+  const span = Math.min(8, length / 2);
   const headingAt = (distance: number) => getSampleContextAtDistance(samples, distances, distance).heading;
   for (let i = 1; i < samples.length; i++) {
     const ds = distances[i] - distances[i - 1];
@@ -288,8 +288,10 @@ const simulatePath = (
   cumulativeDistances: number[],
   initialHeading: number,
   limits: SimulationParameters,
-  speedLimits: number[]
+  caps: (number | undefined)[],
+  tangent: boolean
 ) => {
+  const speedLimits = pathSpeedLimits(samples, cumulativeDistances, limits, tangent, caps);
   const totalDistance = cumulativeDistances.at(-1) ?? 0;
   const finalHeading = samples.at(-1)?.heading ?? initialHeading;
   let distance = 0;
@@ -318,13 +320,21 @@ const simulatePath = (
     }
     const driveDemand = Math.min(1, speedLimit / driveLimit, stoppingSpeed(remaining, limits.translationalDeceleration) / driveLimit);
 
-    // Track a moving heading through the time it would take to brake the turn.
-    const lookAhead = velocity * (STEP + Math.abs(angularVelocity) / (2 * limits.angularDeceleration));
+    // Track the upcoming tangent as a moving target, not a heading to stop at.
+    // Lead acceleration slightly so steering starts before entering a bend.
+    const preview = 0.09;
+    const accelerating = Math.max(0, driveLimit * driveDemand - velocity);
+    const previewSpeed = velocity + Math.min(accelerating, 0.75 * preview * limits.translationalAcceleration);
+    const lookAhead = tangent
+      ? previewSpeed * preview
+      : velocity * (STEP + Math.abs(angularVelocity) / (2 * limits.angularDeceleration));
     const target = lookAhead >= remaining
       ? finalHeading
       : getSampleContextAtDistance(samples, cumulativeDistances, distance + lookAhead).heading;
     const error = normalizeHeading(target - heading);
-    const turnDemand = Math.min(1, stoppingSpeed(Math.abs(error), limits.angularDeceleration) / limits.maxAngularVelocity);
+    const tracking = tangent && remaining > 0 && Math.abs(error) < 45;
+    const turnSpeed = tracking ? Math.abs(error) / preview : stoppingSpeed(Math.abs(error), limits.angularDeceleration);
+    const turnDemand = Math.min(1, turnSpeed / limits.maxAngularVelocity);
 
     // Share wheel speed between translation and rotation. Reserve room for
     // existing motion that cannot brake away in a single step.
@@ -332,7 +342,7 @@ const simulatePath = (
     const minTurn = Math.max(0, Math.abs(angularVelocity) - limits.angularDeceleration * STEP);
     const driveShare = Math.min(driveDemand / demand, 1 - minTurn / limits.maxAngularVelocity);
     velocity = Math.min(speedLimit, approachSpeed(velocity, driveLimit * driveShare, limits.translationalAcceleration, limits.translationalDeceleration));
-    const turnShare = Math.min(turnDemand / demand, Math.max(0, 1 - velocity / driveLimit));
+    const turnShare = Math.min(tracking ? turnDemand : turnDemand / demand, Math.max(0, 1 - velocity / driveLimit));
     angularVelocity = approachSpeed(
       angularVelocity, Math.sign(error) * turnShare * limits.maxAngularVelocity,
       limits.angularAcceleration, limits.angularDeceleration
@@ -426,7 +436,8 @@ export const buildPlaybackTimeline = (
         cumulativeDistances,
         currentPose.heading,
         simulationParameters,
-        pathSpeedLimits(samples, cumulativeDistances, simulationParameters, headingMode === "tangential", caps)
+        caps,
+        headingMode === "tangential"
       );
       const profile = simulation.profile;
       const simulationFrames = simulation.frames;

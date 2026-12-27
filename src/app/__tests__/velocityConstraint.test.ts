@@ -38,14 +38,18 @@ it("carries speed through a smooth spline join with changing curvature", () => {
   const { points, sequenceItems } = parsePathPlannerKotlin(`val route = Path(
     Spline(Pose(-34.84, -8.11), Pose(-35.04, -26.8), Pose(-36.13, -36.04), Pose(-35.34, -47.57)),
     Spline(Pose(-35.34, -47.57), Pose(-34.55, -59.1), Pose(-30.96, -60.4), Pose(-22.31, -60.1)),
+    Spline(Pose(-22.31, -60.1), Pose(-13.66, -59.8), Pose(4.03, -57.71), Pose(12.08, -44.29)),
+    Spline(Pose(12.08, -44.29), Pose(20.13, -30.87), Pose(34.05, -36.64), Pose(34.65, -46.58)),
   ).tangentHeading()
   autonSequence(Alliance.RED).path(route)`)!;
   points[0].heading = 180;
   const [path] = buildPlaybackTimeline(points, sequenceItems).segments;
   if (path.kind !== "path") throw Error("Missing path");
-  const join = path.simulationFrames.find(frame => frame.distance >= path.cumulativeDistances[64])!;
-  expect(join.velocity).toBeGreaterThan(30);
-  expect(Math.abs(normalizeHeading(join.heading - path.samples[64].heading))).toBeLessThan(5);
+  for (const index of [64, 128, 192]) {
+    const join = path.simulationFrames.find(frame => frame.distance >= path.cumulativeDistances[index])!;
+    expect(join.velocity).toBeGreaterThan(35);
+    expect(Math.abs(normalizeHeading(join.heading - path.samples[index].heading))).toBeLessThan(5);
+  }
 });
 
 it.each([false, true])("tracks a tight spline across the angle wrap (reversed: %s)", reversed => {
