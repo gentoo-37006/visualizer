@@ -571,8 +571,10 @@ describe("autonomous period budget", () => {
 describe("per-path durations", () => {
   it("includes concurrent heading correction and endpoint settling time", () => {
     const items: AutonSequenceItem[] = [{ id: "s1", kind: "path", pointId: "a" }];
-    const straight = timelineFor([start, straightPath], items);
-    const turned = timelineFor([start, { ...straightPath, constantHeading: 90 }], items);
+    // The turn must outlast the drive for this to exercise settling time.
+    const slowTurn = { ...ROBOT, maxAngularVelocity: 45 };
+    const straight = buildPlaybackTimeline([start, straightPath], items, slowTurn);
+    const turned = buildPlaybackTimeline([start, { ...straightPath, constantHeading: 90 }], items, slowTurn);
 
     expect(getPathDurationsByPointId(straight).get("a")).toBeCloseTo(straight.totalTime, 6);
     expect(getPathDurationsByPointId(turned).get("a")).toBeCloseTo(turned.totalTime, 6);

@@ -250,7 +250,11 @@ const approachSpeed = (current: number, target: number, acceleration: number, br
 function pathSpeedLimits(samples: MotionSample[], distances: number[], limits: SimulationParameters,
   tangent: boolean, caps: (number | undefined)[]) {
   const speeds = samples.map(() => Infinity);
-  let previousRate: number | undefined;
+  // Estimate changes in curvature over inches, not sample intervals. A tiny
+  // interval at a spline join otherwise acts like a near-zero speed limit.
+  const length = distances.at(-1) ?? 0;
+  const span = Math.min(3, length / 2);
+  const headingAt = (distance: number) => getSampleContextAtDistance(samples, distances, distance).heading;
   for (let i = 1; i < samples.length; i++) {
     const ds = distances[i] - distances[i - 1];
     const cap = caps[samples[i].segmentIndex] ?? Infinity;
@@ -258,13 +262,16 @@ function pathSpeedLimits(samples: MotionSample[], distances: number[], limits: S
     if (tangent && ds > 1e-9) {
       const rate = normalizeHeading(samples[i].heading - samples[i - 1].heading) / ds;
       const turn = Math.abs(rate);
-      const change = Math.abs(rate - (previousRate ?? rate)) / ds;
+      const center = Math.max(span, Math.min(distances[i], length - span));
+      const heading = center === distances[i] ? samples[i].heading : headingAt(center);
+      const incoming = normalizeHeading(heading - headingAt(center - span));
+      const outgoing = normalizeHeading(headingAt(center + span) - heading);
+      const change = Math.abs(outgoing - incoming) / (span * span);
       speed = Math.min(speed, 1 / (1 / limits.maxForwardVelocity + turn / limits.maxAngularVelocity));
       // Angular acceleration includes both a change in speed and a change in curvature.
       if (change > 1e-9) {
         speed = Math.min(speed, Math.sqrt(Math.min(limits.angularAcceleration, limits.angularDeceleration) / change));
       }
-      previousRate = rate;
     }
     speeds[i - 1] = Math.min(speeds[i - 1], speed);
     speeds[i] = speed;

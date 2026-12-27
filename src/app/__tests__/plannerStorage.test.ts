@@ -40,6 +40,19 @@ beforeEach(() => {
   });
 });
 
+it("updates auto-saved turning defaults once without replacing manual settings", () => {
+  const old = { maxAngularVelocity: 360, angularAcceleration: 720, angularDeceleration: 720, maxForwardVelocity: 72 };
+  const load = (values: object) => {
+    window.localStorage.setItem(SIMULATION_PARAMETERS_STORAGE_KEY, JSON.stringify(values));
+    return loadSimulationParameters();
+  };
+  expect(load(old)).toMatchObject({
+    maxAngularVelocity: 1080, angularAcceleration: 1080, angularDeceleration: 1080, maxForwardVelocity: 72,
+  });
+  expect(load({ ...old, angularAcceleration: 500 })).toMatchObject({ ...old, angularAcceleration: 500 });
+  expect(load({ ...old, version: 2 })).toMatchObject(old);
+});
+
 it("migrates robot speeds and accelerations without preserving controller gains", () => {
   window.localStorage.setItem(ROBOT_CONSTANTS_STORAGE_KEY, JSON.stringify({
     width: 17, length: 15, maxAchievableForwardVelocity: 62, maxAchievableStrafeVelocity: 50, headingFeedback: 5,

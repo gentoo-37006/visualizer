@@ -435,7 +435,7 @@ export default function PathPlannerPage() {
 
   useEffect(() => {
     if (!didLoadStoredSettings) return;
-    window.localStorage.setItem(SIMULATION_PARAMETERS_STORAGE_KEY, JSON.stringify(simulationParameters));
+    window.localStorage.setItem(SIMULATION_PARAMETERS_STORAGE_KEY, JSON.stringify({ version: 2, ...simulationParameters }));
   }, [didLoadStoredSettings, simulationParameters]);
 
   // Dragging a point fires on every frame, so the draft is only written once the edit settles.

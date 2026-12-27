@@ -34,6 +34,20 @@ it("brakes before a segment override and resumes the path limit afterwards", () 
   expect(peak(80, 120)).toBeCloseTo(25);
 });
 
+it("carries speed through a smooth spline join with changing curvature", () => {
+  const { points, sequenceItems } = parsePathPlannerKotlin(`val route = Path(
+    Spline(Pose(-34.84, -8.11), Pose(-35.04, -26.8), Pose(-36.13, -36.04), Pose(-35.34, -47.57)),
+    Spline(Pose(-35.34, -47.57), Pose(-34.55, -59.1), Pose(-30.96, -60.4), Pose(-22.31, -60.1)),
+  ).tangentHeading()
+  autonSequence(Alliance.RED).path(route)`)!;
+  points[0].heading = 180;
+  const [path] = buildPlaybackTimeline(points, sequenceItems).segments;
+  if (path.kind !== "path") throw Error("Missing path");
+  const join = path.simulationFrames.find(frame => frame.distance >= path.cumulativeDistances[64])!;
+  expect(join.velocity).toBeGreaterThan(30);
+  expect(Math.abs(normalizeHeading(join.heading - path.samples[64].heading))).toBeLessThan(5);
+});
+
 it.each([false, true])("tracks a tight spline across the angle wrap (reversed: %s)", reversed => {
   const { points, sequenceItems } = parsePathPlannerKotlin(`val route = Path(
     Spline(Pose(16.66, 31.76), Pose(6.02, 40.9), Pose(0.25, 34.24), Pose(0.25, 11.48)),

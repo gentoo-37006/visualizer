@@ -43,9 +43,9 @@ export const DEFAULT_SIMULATION_PARAMETERS: SimulationParameters = {
   maxStrafeVelocity: 45,
   translationalAcceleration: 60,
   translationalDeceleration: 80,
-  maxAngularVelocity: 360,
-  angularAcceleration: 720,
-  angularDeceleration: 720,
+  maxAngularVelocity: 1080,
+  angularAcceleration: 1080,
+  angularDeceleration: 1080,
 };
 
 export type AutonSettings = {
@@ -120,6 +120,13 @@ export const loadRobotDimensions = (): RobotDimensions => {
 
 export const loadSimulationParameters = (): SimulationParameters => {
   const saved = readSettings(SIMULATION_PARAMETERS_STORAGE_KEY);
+  // Previous versions auto-saved defaults even when the user never edited them.
+  if (saved.version === undefined && saved.maxAngularVelocity === 360 &&
+      saved.angularAcceleration === 720 && saved.angularDeceleration === 720) {
+    delete saved.maxAngularVelocity;
+    delete saved.angularAcceleration;
+    delete saved.angularDeceleration;
+  }
   // Older drafts stored the measured speeds alongside the robot dimensions.
   const legacy = readSettings(ROBOT_CONSTANTS_STORAGE_KEY);
   const settings = { ...DEFAULT_SIMULATION_PARAMETERS };
