@@ -389,6 +389,10 @@ const createPathNameByPointId = (points: Point[]) => {
 
 const formatActionCall = (item: AutonSequenceItem) => {
   if (item.kind !== "action") return "";
+  if (item.mode === "wait") {
+    const seconds = Number.isInteger(item.timeout) ? item.timeout.toFixed(1) : String(item.timeout);
+    return `    .wait(${seconds})`;
+  }
   const actionName = item.name.trim() || "INTAKE";
   if (item.mode === "run" && item.timeout !== 0) {
     return `    .run(Actions.${actionName}, ${item.timeout.toFixed(1)})`;
@@ -436,7 +440,7 @@ export const serializePathPlannerKotlin = (
       const segments = getPathSegments(point);
       const resolvedSegments = resolvePathSegments(previousPoint, segments);
       const segmentDeclarations = resolvedSegments.map((resolved, segmentIndex) => {
-        const modifiers = segments[segmentIndex].segmentModifiers ?? "";
+        const modifiers = formatModifiers(segments[segmentIndex].segmentModifiers, "segment");
         const segmentStart = segmentIndex === 0 ? previousPoint : segments[segmentIndex - 1];
         const startPose = formatKotlinPose(
           segmentStart,
@@ -466,7 +470,7 @@ export const serializePathPlannerKotlin = (
 
       return `val ${pathName} = Path(
 ${segmentDeclarations.join("\n")}
-).${headingCall}${point.pathModifiers ?? ""}`;
+).${headingCall}${formatModifiers(point.pathModifiers, "path")}`;
     })
     .join("\n\n");
 
@@ -575,6 +579,24 @@ const extractModifierCalls = (source: string) => {
   }
   return { contents: contents + source.slice(cursor), calls };
 };
+
+function formatModifiers(source: string | undefined, scope: "segment" | "path") {
+  if (!source) return "";
+  const extracted = extractModifierCalls(source);
+  if (!extracted?.calls.length) return source;
+  return extracted.calls.map((call, index) => {
+    const prefix = scope === "segment" && index === 0 ? "" : "\n    ";
+    const open = call.indexOf("{");
+    // Leave legacy argument calls and whitespace-sensitive raw strings untouched.
+    if (!call.endsWith("}") || call.includes('"""')) return prefix + call;
+    const lines = call.slice(open + 1, -1).replace(/\r\n/g, "\n").split("\n");
+    while (lines.length && !lines[0].trim()) lines.shift();
+    while (lines.length && !lines.at(-1)?.trim()) lines.pop();
+    const indent = Math.min(...lines.filter(line => line.trim()).map(line => line.length - line.trimStart().length));
+    const body = lines.map(line => line.trim() ? "        " + line.slice(indent).trimEnd() : "").join("\n");
+    return prefix + ".modifiers {\n" + body + "\n    }";
+  }).join("");
+}
 
 export const parsePathPlannerKotlin = (source: string, savedPoses: SavedPose[] = []): ParsedKotlinAuton | null => {
   const extracted = extractModifierCalls(source);
@@ -691,7 +713,7 @@ export const parsePathPlannerKotlin = (source: string, savedPoses: SavedPose[] =
   }
 
   const builderCalls: ParsedBuilderCall[] = [];
-  const builderCallRegex = /\.(path|submit|remove|run)\s*\(/g;
+  const builderCallRegex = /\.(path|submit|remove|run|wait)\s*\(/g;
   let builderCallMatch: RegExpExecArray | null;
 
   while ((builderCallMatch = builderCallRegex.exec(contents)) !== null) {
@@ -722,6 +744,15 @@ export const parsePathPlannerKotlin = (source: string, savedPoses: SavedPose[] =
         const seconds = Number(args[1]?.replace(/^timeoutSeconds\s*=\s*/, "") || undefined);
         const timeout = Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
         builderCalls.push({ kind: "path", pathName, triggers, modifiers, timeout });
+      }
+      builderCallRegex.lastIndex = closeParenIndex + 1;
+      continue;
+    }
+
+    if (method === "wait") {
+      const seconds = Number(args[0]?.replace(/^seconds\s*=\s*/, "") || undefined);
+      if (Number.isFinite(seconds) && seconds >= 0) {
+        builderCalls.push({ kind: "action", id: generateId(), name: "ACTION", mode: "wait", timeout: seconds });
       }
       builderCallRegex.lastIndex = closeParenIndex + 1;
       continue;
@@ -761,9 +792,10 @@ export const parsePathPlannerKotlin = (source: string, savedPoses: SavedPose[] =
       ? followedPaths
       : [...pathDefinitions.values()].map((path) => ({ path, triggers: [] as PathActionTrigger[] }));
 
-  if (orderedPaths.length === 0) return null;
+  const hasWait = builderCalls.some(call => call.kind === "action" && call.mode === "wait");
+  if (!orderedPaths.length && !hasWait) return null;
 
-  const firstStart = orderedPaths[0].path.curves[0]?.poses[0];
+  const firstStart = orderedPaths[0]?.path.curves[0]?.poses[0];
   const importedPoints: Point[] = [
     {
       id: INITIAL_POINT_ID,
@@ -854,7 +886,7 @@ export const parsePathPlannerKotlin = (source: string, savedPoses: SavedPose[] =
         .filter((item): item is AutonSequenceItem => item !== null)
     : importedPoints.slice(1).map((point) => ({ id: generateId(), kind: "path" as const, pointId: point.id }));
 
-  return importedPoints.length > 1
+  return importedPoints.length > 1 || hasWait
     ? {
         points: importedPoints,
         sequenceItems,

@@ -23,6 +23,29 @@ const roundTrip = (source: string, savedPoses: SavedPose[] = []) => {
 };
 
 describe("path planner kotlin round trip", () => {
+  it("aligns segment and path modifiers and keeps waits between timed paths", () => {
+    const source = `    val route = Path(
+        Linear(Pose(0.0, 0.0), Pose(10.0, 0.0)).modifiers {
+            maxVelocityConstraint at 20.0
+        },
+    ).reversedTangentHeading()
+    val reset = Path(Linear(Pose(10.0, 0.0), Pose(0.0, 0.0))).constantHeading(0.0).modifiers {
+            maxVelocityConstraint at 25.0
+        }
+    autonSequence(Alliance.RED).path(route, 2.0).wait(2.0).path(reset, 6.0)`;
+    const output = roundTrip(source);
+    expect(output).toContain("    ).modifiers {\n        maxVelocityConstraint at 20.0\n    },\n).reversedTangentHeading()");
+    expect(output).toContain(").constantHeading(0.0)\n    .modifiers {\n        maxVelocityConstraint at 25.0\n    }");
+    expect(output).toContain("    .path(route, 2.0)\n    .wait(2.0)\n    .path(reset, 6.0)");
+    expect(roundTrip(output)).toBe(output);
+  });
+
+  it("round trips waits without a path or an action name", () => {
+    const output = roundTrip("autonSequence(Alliance.RED).wait(seconds = 0.125).wait(0.0)");
+    expect(output).toContain(".wait(0.125)\n    .wait(0.0)");
+    expect(roundTrip(output)).toBe(output);
+  });
+
   it("preserves path timeouts with or without triggers and drops explicit zeros", () => {
     const source = "val route = Path(Linear(Pose(0.0, 0.0), Pose(12.0, 0.0))).tangentHeading()\nautonSequence(Alliance.RED)";
     expect(roundTrip(source + ".path(route, 0.0)")).toBe(roundTrip(source + ".path(route)"));
@@ -65,9 +88,15 @@ autonSequence(Alliance.BLUE)
     segments[1].nx = 0.8;
     parsed.points[1] = applyPathSegments(point, segments);
     const output = serializePathPlannerKotlin(parsed.points, [], parsed.sequenceItems, parsed);
-    expect(output).toContain(`)${first},`);
+    expect(output).toContain(").modifiers {\n        maxVelocityConstraint at 10.0\n    },");
     expect(output).toContain(`)${last},`);
-    expect(output).toContain(`).linearHeading(0.0, 90.0)${path}`);
+    expect(output).toContain(`).linearHeading(0.0, 90.0)
+    .modifiers {
+        pathSkip at false
+    }
+    .modifiers {
+        brakeAtEnd at true
+    }`);
     expect(output).toContain(".submitAt(0.5, Actions.INTAKE)");
     expect(output.match(/\.modifiers/g)).toHaveLength(4);
     expect(roundTrip(output)).toBe(output);
@@ -83,7 +112,7 @@ autonSequence(Alliance.RED)
     const output = roundTrip(source);
     const paths = parsePathPlannerKotlin(output)!.points.slice(1);
     expect(paths.map((point) => point.pathModifiers)).toEqual([10, 20].map((limit) =>
-      `.modifiers(foresightConfig.pathSkip.at(false)).modifiers { maxVelocityConstraint at ${limit}.0 }`
+      `.modifiers(foresightConfig.pathSkip.at(false)).modifiers {\n        maxVelocityConstraint at ${limit}.0\n    }`
     ));
   });
 

@@ -316,7 +316,7 @@ export const buildPlaybackTimeline = (
 
   orderedSequenceItems.forEach((item) => {
     if (item.kind === "action") {
-      if (item.mode === "run" && item.timeout > 0) {
+      if ((item.mode === "run" || item.mode === "wait") && item.timeout > 0) {
         segments.push({
           kind: "wait",
           startTime: elapsedTime,

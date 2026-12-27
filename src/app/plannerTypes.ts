@@ -17,7 +17,7 @@ export type ControlPoint = {
 export type HeadingInterpolation = "constant" | "linear" | "tangential";
 export type PathGeometry = "linear" | "spline";
 export type PathHeadingField = "constant" | "start" | "end" | "startT" | "endT";
-export type AutonActionMode = "submit" | "run" | "remove";
+export type AutonActionMode = "submit" | "run" | "remove" | "wait";
 export type AutonAlliance = "BLUE" | "RED";
 export type PathActionTriggerMode = "submit" | "remove";
 

@@ -33,6 +33,8 @@ export function ActionCard({
   onDelete,
 }: ActionCardProps) {
   const deleteTooltipId = useId();
+  const isWait = mode === "wait";
+  const formattedSeconds = isWait && !Number.isInteger(timeout) ? String(timeout) : timeout.toFixed(1);
   const [isEditingTimeout, setIsEditingTimeout] = useState(false);
   const [draftTimeout, setDraftTimeout] = useState("");
   const [timeoutBeforeEdit, setTimeoutBeforeEdit] = useState(0);
@@ -63,9 +65,11 @@ export function ActionCard({
         <input
           className={styles.actionNameInput}
           maxLength={24}
-          value={name}
+          value={isWait ? "WAIT" : name}
+          readOnly={isWait}
+          tabIndex={isWait ? -1 : undefined}
           onFocus={() => {
-            onEditStart();
+            if (!isWait) onEditStart();
           }}
           onChange={(event) => {
             const nextName = event.target.value.toUpperCase();
@@ -76,7 +80,7 @@ export function ActionCard({
             if (event.key === "Enter") event.currentTarget.blur();
           }}
           onBlur={() => {
-            onEditCommit();
+            if (!isWait) onEditCommit();
           }}
           aria-label="Action name"
         />
@@ -112,20 +116,21 @@ export function ActionCard({
             <option value="submit">Submit</option>
             <option value="run">Run</option>
             <option value="remove">Remove</option>
+            <option value="wait">Wait</option>
           </Select>
         </div>
-        {mode === "run" && (
-          <div className={styles.inputGroup}>
-            <label className={styles.inputLabel}>Timeout (s)</label>
+        {(mode === "run" || isWait) && (
+          <label className={styles.inputGroup}>
+            <span className={styles.inputLabel}>{isWait ? "Duration (s)" : "Timeout (s)"}</span>
             <input
               type="text"
               inputMode="decimal"
               className={styles.inputField}
-              value={isEditingTimeout ? draftTimeout : timeout.toFixed(1)}
+              value={isEditingTimeout ? draftTimeout : formattedSeconds}
               onFocus={() => {
                 onEditStart();
                 setIsEditingTimeout(true);
-                setDraftTimeout(timeout.toFixed(1));
+                setDraftTimeout(formattedSeconds);
                 setTimeoutBeforeEdit(timeout);
               }}
               onChange={(event) => {
@@ -136,7 +141,7 @@ export function ActionCard({
               onBlur={(event) => commitTimeout(event.target.value)}
               onKeyDown={handleTimeoutKeyDown}
             />
-          </div>
+          </label>
         )}
       </div>
     </div>

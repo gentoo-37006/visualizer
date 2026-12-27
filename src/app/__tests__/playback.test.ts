@@ -40,6 +40,14 @@ const straightPath: Point = {
   constantHeading: 0,
 };
 
+it("holds the current pose for the exact wait duration", () => {
+  const timeline = buildPlaybackTimeline([start], [
+    { kind: "action", id: "pause", mode: "wait", name: "INTAKE", timeout: 0.125 },
+  ], ROBOT);
+  expect(timeline.totalTime).toBe(0.125);
+  expect(getPlaybackPoseAtTime(timeline, 0.1, [start]).pose).toMatchObject({ nx: start.nx, ny: start.ny });
+});
+
 it("cuts off motion and later triggers and waits at the timeout pose", () => {
   const points = [start, { ...straightPath, actionTriggers: [
     { id: "late", mode: "submit" as const, actionName: "INTAKE", t: 0.9 },

@@ -317,7 +317,7 @@ const sanitizeSequenceItem = (value: unknown, unclaimedPointIds: Set<string>): A
   }
 
   if (candidate.kind !== "action") return null;
-  if (candidate.mode !== "submit" && candidate.mode !== "run" && candidate.mode !== "remove") return null;
+  if (candidate.mode !== "submit" && candidate.mode !== "run" && candidate.mode !== "remove" && candidate.mode !== "wait") return null;
 
   return {
     id,
