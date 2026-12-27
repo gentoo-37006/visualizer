@@ -1399,6 +1399,15 @@
   color: #c77dbb;
 }
 
+.kotlinModifierBrace {
+  font-weight: 700;
+}
+
+.kotlinModifierOperator {
+  color: #56a8f5;
+  font-style: italic;
+}
+
 .kotlinAllianceConstant {
   color: #c77dbb;
   font-style: italic;

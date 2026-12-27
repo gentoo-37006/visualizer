@@ -12,7 +12,7 @@ const KOTLIN_KEYWORDS = new Set([
   "typealias", "typeof", "val", "var", "vararg", "when", "where", "while",
 ]);
 
-type KotlinTokenKind = "allianceConstant" | "annotation" | "comment" | "constant" | "keyword" | "number" | "string";
+type KotlinTokenKind = "allianceConstant" | "annotation" | "comment" | "constant" | "keyword" | "modifierBrace" | "modifierOperator" | "number" | "string";
 
 type KotlinToken = {
   text: string;
@@ -32,6 +32,7 @@ const TOKEN_PATTERNS: Array<{ kind: KotlinTokenKind; pattern: RegExp }> = [
 const tokenizeKotlin = (contents: string) => {
   const tokens: KotlinToken[] = [];
   let offset = 0;
+  let modifierDepth = 0;
 
   while (offset < contents.length) {
     const remaining = contents.slice(offset);
@@ -45,8 +46,23 @@ const tokenizeKotlin = (contents: string) => {
       continue;
     }
 
+    if (remaining[0] === "{" || remaining[0] === "}") {
+      const opening = remaining[0] === "{";
+      if (opening && (modifierDepth || /\.\s*modifiers\s*$/.test(contents.slice(0, offset)))) modifierDepth++;
+      tokens.push({ text: remaining[0], kind: modifierDepth === 1 ? "modifierBrace" : undefined });
+      if (!opening && modifierDepth) modifierDepth--;
+      offset++;
+      continue;
+    }
+
     const identifier = remaining.match(/^[A-Za-z_][A-Za-z0-9_]*/)?.[0];
     if (identifier) {
+      const operator = modifierDepth === 1 && remaining.slice(identifier.length).match(/^(\s+)at\b/);
+      if (operator) {
+        tokens.push({ text: identifier, kind: "constant" }, { text: operator[1] }, { text: "at", kind: "modifierOperator" });
+        offset += identifier.length + operator[0].length;
+        continue;
+      }
       const precedingText = contents.slice(0, offset);
       const kind = KOTLIN_KEYWORDS.has(identifier)
         ? "keyword"
@@ -60,7 +76,7 @@ const tokenizeKotlin = (contents: string) => {
       continue;
     }
 
-    const plainText = remaining.match(/^[\s.,:;!?+\-*/%=<>&|^~()[\]{}]+/)?.[0] ?? remaining[0];
+    const plainText = remaining.match(/^[\s.,:;!?+\-*%=<>&|^~()[\]]+/)?.[0] ?? remaining[0];
     tokens.push({ text: plainText });
     offset += plainText.length;
   }
@@ -74,6 +90,8 @@ const TOKEN_CLASS_NAMES: Record<KotlinTokenKind, string> = {
   comment: styles.kotlinComment,
   constant: styles.kotlinConstant,
   keyword: styles.kotlinKeyword,
+  modifierBrace: styles.kotlinModifierBrace,
+  modifierOperator: styles.kotlinModifierOperator,
   number: styles.kotlinNumber,
   string: styles.kotlinString,
 };

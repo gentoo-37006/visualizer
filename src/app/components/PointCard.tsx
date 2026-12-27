@@ -7,6 +7,7 @@ import styles from "../page.module.css";
 import type { HeadingInterpolation, PathActionTrigger, PathActionTriggerMode, PathGeometry, PathHeadingField } from "../plannerTypes";
 import { isKotlinIdentifierDraft, isNumericDraft } from "../plannerUtils";
 import { SegmentCard } from "./ControlPointCard";
+import { VelocityInput } from "./VelocityInput";
 import { PosePicker, type PoseSelection } from "./PosePicker";
 import type { SavedPose } from "../kotlinAutonFile";
 
@@ -31,7 +32,9 @@ type PointCardProps = {
   linearStartT: number;
   linearEndT: number;
   tangentReversed?: boolean;
-  controlPoints: Array<{ id: string; x: number; y: number; poseName?: string; pathGeometry: PathGeometry }>;
+  controlPoints: Array<{ id: string; x: number; y: number; poseName?: string; pathGeometry: PathGeometry; segmentModifiers?: string }>;
+  pathModifiers?: string;
+  onModifiersChange?: (segment: number | null, source?: string) => void;
   actionTriggers?: PathActionTrigger[];
   actionsExpanded: boolean;
   controlPointCount: number;
@@ -121,6 +124,8 @@ export function PointCard({
   onAddControlPoint,
   onControlPointChange,
   onSegmentGeometryChange,
+  pathModifiers,
+  onModifiersChange,
   onRemoveControlPoint,
   onReorderControlPoint,
   onControlPointEditStart,
@@ -576,6 +581,7 @@ export function PointCard({
                 }}
               />
             </label>
+            <VelocityInput modifiers={pathModifiers} onChange={source => onModifiersChange?.(null, source)} />
           </>
         )}
       </div>
@@ -747,6 +753,9 @@ export function PointCard({
                   <SegmentCard
                     index={controlIndex}
                     pathGeometry={controlPoint.pathGeometry}
+                    modifiers={controlPoint.segmentModifiers}
+                    pathModifiers={pathModifiers}
+                    onModifiersChange={source => onModifiersChange?.(controlIndex, source)}
                     x={controlPoint.x}
                     y={controlPoint.y}
                     poseName={controlPoint.poseName}

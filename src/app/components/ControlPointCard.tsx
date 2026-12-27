@@ -1,6 +1,7 @@
 "use client";
 
 import { Select } from "./Select";
+import { VelocityInput } from "./VelocityInput";
 
 import { type MouseEvent } from "react";
 import styles from "../page.module.css";
@@ -9,6 +10,9 @@ import { PosePicker, type PoseSelection } from "./PosePicker";
 import type { SavedPose } from "../kotlinAutonFile";
 
 type SegmentCardProps = {
+  modifiers?: string;
+  pathModifiers?: string;
+  onModifiersChange: (source?: string) => void;
   index: number;
   pathGeometry: PathGeometry;
   x: number;
@@ -26,6 +30,9 @@ type SegmentCardProps = {
 };
 
 export function SegmentCard({
+  modifiers,
+  pathModifiers,
+  onModifiersChange,
   index,
   pathGeometry,
   x,
@@ -84,6 +91,7 @@ export function SegmentCard({
           </Select>
         </div>
         <div className={styles.poseInputGroup}><span className={styles.inputLabel}>Pose (in)</span><PosePicker x={x} y={y} poseName={poseName} savedPoses={savedPoses} label={`Segment ${index + 1} pose`} onChange={onPoseChange} /></div>
+        <VelocityInput modifiers={modifiers} inherited={pathModifiers} onChange={onModifiersChange} />
 
       </div>
     </div>

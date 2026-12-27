@@ -316,6 +316,7 @@ export default function PathPlannerPage() {
     const frame = kotlinExport
       ? requestAnimationFrame(() => {
           exportTextAreaRef.current?.focus();
+          if (sidebarPage === "auton") exportTextAreaRef.current?.select();
         })
       : null;
 
@@ -340,7 +341,7 @@ export default function PathPlannerPage() {
       if (frame !== null) cancelAnimationFrame(frame);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isFieldImageModalOpen, kotlinExport]);
+  }, [isFieldImageModalOpen, kotlinExport, sidebarPage]);
 
   useEffect(() => {
     const field = fieldRef.current;
@@ -1185,6 +1186,18 @@ export default function PathPlannerPage() {
     setPlannerPoints(nextPoints);
   };
 
+  const handleModifiersChange = (index: number, segmentIndex: number | null, source?: string) => {
+    const nextPoints = pointsRef.current.map((point, i) => {
+      if (i !== index) return point;
+      if (segmentIndex === null) return { ...point, pathModifiers: source };
+      const segments = getPathSegments(point);
+      segments[segmentIndex] = { ...segments[segmentIndex], segmentModifiers: source };
+      return applyPathSegments(point, segments);
+    });
+    pushCurrentSnapshotIfChanged(nextPoints);
+    setPlannerPoints(nextPoints);
+  };
+
   const handleSegmentGeometryChange = (index: number, segmentIndex: number, pathGeometry: PathGeometry) => {
     const nextPoints = pointsRef.current.map((point, pointIndex) =>
       pointIndex === index
@@ -1746,6 +1759,7 @@ export default function PathPlannerPage() {
           onRenamePath={handleRenamePath}
           onPathInterpolationChange={handlePathInterpolationChange}
           onSegmentGeometryChange={handleSegmentGeometryChange}
+          onModifiersChange={handleModifiersChange}
           onPathHeadingChange={handlePathHeadingChange}
           onMatchPreviousPathHeading={handleMatchPreviousPathHeading}
           onPathTangentReversedChange={handlePathTangentReversedChange}

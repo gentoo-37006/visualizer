@@ -96,6 +96,7 @@ type PlannerSidebarProps = {
   onRenamePath: (index: number, name: string) => void;
   onPathInterpolationChange: (index: number, mode: HeadingInterpolation) => void;
   onSegmentGeometryChange: (index: number, segmentIndex: number, pathGeometry: PathGeometry) => void;
+  onModifiersChange: (index: number, segment: number | null, source?: string) => void;
   onPathHeadingChange: (index: number, field: PathHeadingField, value: string) => void;
   onMatchPreviousPathHeading: (index: number) => void;
   onPathTangentReversedChange: (index: number, tangentReversed: boolean) => void;
@@ -182,6 +183,7 @@ export function PlannerSidebar({
   onRenamePath,
   onPathInterpolationChange,
   onSegmentGeometryChange,
+  onModifiersChange,
   onPathHeadingChange,
   onMatchPreviousPathHeading,
   onPathTangentReversedChange,
@@ -454,6 +456,7 @@ export function PlannerSidebar({
                     onNameEditCommit={onNameEditCommit}
                     onPathInterpolationChange={onPathInterpolationChange}
                     onSegmentGeometryChange={onSegmentGeometryChange}
+                    onModifiersChange={(segment, source) => onModifiersChange(pointIndex, segment, source)}
                     onPathHeadingChange={onPathHeadingChange}
                     onMatchPreviousPathHeading={onMatchPreviousPathHeading}
                     onPathTangentReversedChange={onPathTangentReversedChange}
@@ -683,6 +686,7 @@ type PathPointCardProps = {
   onNameEditCommit: () => void;
   onPathInterpolationChange: (index: number, mode: HeadingInterpolation) => void;
   onSegmentGeometryChange: (index: number, segmentIndex: number, pathGeometry: PathGeometry) => void;
+  onModifiersChange: (segment: number | null, source?: string) => void;
   onPathHeadingChange: (index: number, field: PathHeadingField, value: string) => void;
   onMatchPreviousPathHeading: (index: number) => void;
   onPathTangentReversedChange: (index: number, tangentReversed: boolean) => void;
@@ -725,6 +729,7 @@ function PathPointCard({
   onNameEditCommit,
   onPathInterpolationChange,
   onSegmentGeometryChange,
+  onModifiersChange,
   onPathHeadingChange,
   onMatchPreviousPathHeading,
   onPathTangentReversedChange,
@@ -746,6 +751,8 @@ function PathPointCard({
     <PointCard
       index={index}
       duration={duration}
+      pathModifiers={point.pathModifiers}
+      onModifiersChange={onModifiersChange}
       timeout={timeout}
       onTimeoutChange={onTimeoutChange}
       isOutOfBounds={isOutOfBounds}
@@ -767,6 +774,7 @@ function PathPointCard({
       startPoseOptions={savedPoses}
       onPoseChange={(segmentIndex, pose) => onPoseChange(index, segmentIndex, pose)}
       controlPoints={getPathSegments(point).map((segment) => ({
+        segmentModifiers: segment.segmentModifiers,
         id: segment.id,
         poseName: segment.poseName,
         pathGeometry: segment.pathGeometry,

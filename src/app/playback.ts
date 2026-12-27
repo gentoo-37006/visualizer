@@ -1,6 +1,7 @@
 import { FIELD_SIZE_INCHES, INITIAL_POINT_COLOR } from "./plannerConstants";
 import type { AutonSequenceItem, Point, SimulationParameters } from "./plannerTypes";
 import { DEFAULT_SIMULATION_PARAMETERS } from "./plannerStorage";
+import { velocityConstraint } from "./velocityConstraint";
 import {
   getPathSegments,
   normalizeHeading,
@@ -179,6 +180,7 @@ const getSampleContextAtDistance = (
   const start = samples[startIndex] ?? samples[0];
   const end = samples[endIndex] ?? start;
   return {
+    startIndex, endIndex,
     heading: interpolateHeading(start?.heading ?? 0, end?.heading ?? 0, t),
     tangentX: interpolateNumber(start?.tangentX ?? 0, end?.tangentX ?? 0, t),
     tangentY: interpolateNumber(start?.tangentY ?? 0, end?.tangentY ?? 0, t),
@@ -243,11 +245,43 @@ const approachSpeed = (current: number, target: number, acceleration: number, br
   return current + Math.max(-rate * STEP, Math.min(rate * STEP, target - current));
 };
 
+// A tangent follower has to turn through dHeading while traveling ds.
+// Reserve wheel speed for that turn and brake ahead of tighter bends or caps.
+function pathSpeedLimits(samples: MotionSample[], distances: number[], limits: SimulationParameters,
+  tangent: boolean, caps: (number | undefined)[]) {
+  const speeds = samples.map(() => Infinity);
+  let previousRate: number | undefined;
+  for (let i = 1; i < samples.length; i++) {
+    const ds = distances[i] - distances[i - 1];
+    const cap = caps[samples[i].segmentIndex] ?? Infinity;
+    let speed = cap;
+    if (tangent && ds > 1e-9) {
+      const rate = normalizeHeading(samples[i].heading - samples[i - 1].heading) / ds;
+      const turn = Math.abs(rate);
+      const change = Math.abs(rate - (previousRate ?? rate)) / ds;
+      speed = Math.min(speed, 1 / (1 / limits.maxForwardVelocity + turn / limits.maxAngularVelocity));
+      // Angular acceleration includes both a change in speed and a change in curvature.
+      if (change > 1e-9) {
+        speed = Math.min(speed, Math.sqrt(Math.min(limits.angularAcceleration, limits.angularDeceleration) / change));
+      }
+      previousRate = rate;
+    }
+    speeds[i - 1] = Math.min(speeds[i - 1], speed);
+    speeds[i] = speed;
+  }
+  for (let i = speeds.length - 2; i >= 0; i--) {
+    const ds = distances[i + 1] - distances[i];
+    speeds[i] = Math.min(speeds[i], Math.sqrt(speeds[i + 1] ** 2 + 2 * limits.translationalDeceleration * ds));
+  }
+  return speeds;
+}
+
 const simulatePath = (
   samples: MotionSample[],
   cumulativeDistances: number[],
   initialHeading: number,
-  limits: SimulationParameters
+  limits: SimulationParameters,
+  speedLimits: number[]
 ) => {
   const totalDistance = cumulativeDistances.at(-1) ?? 0;
   const finalHeading = samples.at(-1)?.heading ?? initialHeading;
@@ -264,7 +298,18 @@ const simulatePath = (
       dx, dy, heading, limits.maxForwardVelocity, limits.maxStrafeVelocity
     );
     const remaining = totalDistance - distance;
-    const driveDemand = Math.min(1, stoppingSpeed(remaining, limits.translationalDeceleration) / driveLimit);
+    // Check the whole next tick, including any segment boundary we may cross.
+    const nextDistance = distance + (velocity + limits.translationalAcceleration * STEP) * STEP;
+    let speedLimit = speedLimits[sample.startIndex];
+    for (let i = sample.endIndex; i < speedLimits.length; i++) {
+      const ds = cumulativeDistances[i] - cumulativeDistances[i - 1];
+      const t = ds > 0 ? clamp01((nextDistance - cumulativeDistances[i - 1]) / ds) : 1;
+      if (speedLimits[i] < speedLimit) {
+        speedLimit = Math.sqrt(interpolateNumber(speedLimit ** 2, speedLimits[i] ** 2, t));
+      }
+      if (t < 1) break;
+    }
+    const driveDemand = Math.min(1, speedLimit / driveLimit, stoppingSpeed(remaining, limits.translationalDeceleration) / driveLimit);
 
     // Track a moving heading through the time it would take to brake the turn.
     const lookAhead = velocity * (STEP + Math.abs(angularVelocity) / (2 * limits.angularDeceleration));
@@ -279,7 +324,7 @@ const simulatePath = (
     const demand = Math.max(1, driveDemand + turnDemand);
     const minTurn = Math.max(0, Math.abs(angularVelocity) - limits.angularDeceleration * STEP);
     const driveShare = Math.min(driveDemand / demand, 1 - minTurn / limits.maxAngularVelocity);
-    velocity = approachSpeed(velocity, driveLimit * driveShare, limits.translationalAcceleration, limits.translationalDeceleration);
+    velocity = Math.min(speedLimit, approachSpeed(velocity, driveLimit * driveShare, limits.translationalAcceleration, limits.translationalDeceleration));
     const turnShare = Math.min(turnDemand / demand, Math.max(0, 1 - velocity / driveLimit));
     angularVelocity = approachSpeed(
       angularVelocity, Math.sign(error) * turnShare * limits.maxAngularVelocity,
@@ -334,7 +379,10 @@ export const buildPlaybackTimeline = (
     if (!point || !previousPoint) return;
 
     const pathStart = { ...previousPoint, nx: currentPose.nx, ny: currentPose.ny };
-    const positionSamples = samplePathSegmentsWithParameters(pathStart, getPathSegments(point), 64)
+    const geometry = getPathSegments(point);
+    const pathCap = velocityConstraint(point.pathModifiers);
+    const caps = geometry.map(segment => velocityConstraint(segment.segmentModifiers) ?? pathCap);
+    const positionSamples = samplePathSegmentsWithParameters(pathStart, geometry, 64)
       .map((sample) => ({ ...sample, nx: sample.x, ny: sample.y }));
     const cumulativeDistances = [0];
     positionSamples.slice(1).forEach((sample, index) => {
@@ -370,7 +418,8 @@ export const buildPlaybackTimeline = (
         samples,
         cumulativeDistances,
         currentPose.heading,
-        simulationParameters
+        simulationParameters,
+        pathSpeedLimits(samples, cumulativeDistances, simulationParameters, headingMode === "tangential", caps)
       );
       const profile = simulation.profile;
       const simulationFrames = simulation.frames;
