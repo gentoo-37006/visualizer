@@ -26,6 +26,7 @@ type FieldCanvasProps = {
   hasMeasuredField: boolean;
   robotSize: RobotSize;
   playbackPose: PlaybackPose;
+  playbackActions: string[];
   isRobotOutOfBounds: boolean;
   areControlPointsHidden: boolean;
   isPointVisible: (index: number) => boolean;
@@ -37,7 +38,7 @@ type FieldCanvasProps = {
   recordingView?: { pose: FieldPose | null; robot: RobotSize; actions?: unknown; trail: TrailPoint[]; showTrail: boolean; paths: FollowedPath[]; showPaths: boolean };
 };
 
-export function FieldCanvas({ fieldRef, svgRef, fieldImageSrc, fieldSize, points, hoverTarget, isDragging, hasMeasuredField, robotSize, playbackPose, isRobotOutOfBounds, areControlPointsHidden, isPointVisible, onPointerDown, onPointerMove, onPointerUp, onPointerLeave, onClick, recordingView }: FieldCanvasProps) {
+export function FieldCanvas({ fieldRef, svgRef, fieldImageSrc, fieldSize, points, hoverTarget, isDragging, hasMeasuredField, robotSize, playbackPose, playbackActions, isRobotOutOfBounds, areControlPointsHidden, isPointVisible, onPointerDown, onPointerMove, onPointerUp, onPointerLeave, onClick, recordingView }: FieldCanvasProps) {
   const geometry = !hasMeasuredField || recordingView ? [] : points.slice(1).flatMap((point, offset) => {
     if (point.hidden) return [];
     return [{ point, pathIndex: offset + 1, resolved: resolvePathSegments(points[offset], getPathSegments(point)) }];
@@ -53,6 +54,7 @@ export function FieldCanvas({ fieldRef, svgRef, fieldImageSrc, fieldSize, points
     })),
   }));
   const viewport = { ...fieldSize, padding: POINT_RADIUS, border: FIELD_BORDER_WIDTH };
+  const plannerPose = { ...toFieldCoords(playbackPose.nx, playbackPose.ny), heading: playbackPose.heading };
 
   return (
     <div className={styles.fieldWrapper}>
@@ -65,8 +67,9 @@ export function FieldCanvas({ fieldRef, svgRef, fieldImageSrc, fieldSize, points
           {recordingView.showTrail && <TrailLayer poses={recordingView.trail} viewport={viewport} />}
           {hasMeasuredField && recordingView.pose && <RobotLayer pose={recordingView.pose} size={recordingView.robot} viewport={viewport} image="/robot.png" actions={recordingView.actions} />}
         </> : <>
-          {hasMeasuredField && <RobotLayer pose={{ ...toFieldCoords(playbackPose.nx, playbackPose.ny), heading: playbackPose.heading }} size={robotSize} viewport={viewport} image="/robot.png" outOfBounds={isRobotOutOfBounds} />}
-          <PlannerHandles pathGeometry={geometry} points={points} fieldSize={fieldSize} hoverTarget={hoverTarget} hasMeasuredField={hasMeasuredField} areControlPointsHidden={areControlPointsHidden} isPointVisible={isPointVisible} />
+          {hasMeasuredField && <RobotLayer pose={plannerPose} size={robotSize} viewport={viewport} image="/robot.png" actions={playbackActions} outOfBounds={isRobotOutOfBounds}>
+            <PlannerHandles pathGeometry={geometry} points={points} fieldSize={fieldSize} hoverTarget={hoverTarget} hasMeasuredField={hasMeasuredField} areControlPointsHidden={areControlPointsHidden} isPointVisible={isPointVisible} />
+          </RobotLayer>}
         </>}
       </FieldViewport>
     </div>

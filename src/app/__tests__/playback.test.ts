@@ -5,6 +5,7 @@ import {
   clamp01,
   createPlaybackTrackBackground,
   getPlaybackActionMarkers,
+  getPlaybackActions,
   PLAYBACK_ACTION_COLOR,
   getAutonomousOvertime,
   getOutOfBoundsPointIds,
@@ -40,6 +41,27 @@ const straightPath: Point = {
   constantHeading: 0,
 };
 
+it("reconstructs concurrent actions when scrubbing through triggers, runs and waits", () => {
+  const path: Point = { ...straightPath, actionTriggers: [
+    { id: "stop", mode: "remove", actionName: "INTAKE", t: 0.8 },
+    { id: "start", mode: "submit", actionName: "AIM", t: 0.2 },
+  ] };
+  const timeline = buildPlaybackTimeline([start, path], [
+    { id: "1", kind: "action", mode: "submit", name: "INTAKE", timeout: 0 },
+    { id: "2", kind: "path", pointId: path.id },
+    { id: "3", kind: "action", mode: "run", name: "SHOOT", timeout: 1 },
+    { id: "4", kind: "action", mode: "wait", name: "HIDDEN", timeout: 1 },
+    { id: "5", kind: "action", mode: "remove", name: "AIM", timeout: 0 },
+  ]);
+  const [aim, stop] = getPlaybackActionMarkers(timeline);
+  expect(getPlaybackActions(timeline, timeline.totalTime)).toEqual([]);
+  expect(getPlaybackActions(timeline, timeline.totalTime - 0.5)).toEqual(["AIM"]);
+  expect(getPlaybackActions(timeline, timeline.totalTime - 1.5)).toEqual(["AIM", "SHOOT"]);
+  expect(getPlaybackActions(timeline, stop.time)).toEqual(["AIM"]);
+  expect(getPlaybackActions(timeline, aim.time)).toEqual(["INTAKE", "AIM"]);
+  expect(getPlaybackActions(timeline, 0)).toEqual(["INTAKE"]);
+});
+
 it("holds the current pose for the exact wait duration", () => {
   const timeline = buildPlaybackTimeline([start], [
     { kind: "action", id: "pause", mode: "wait", name: "INTAKE", timeout: 0.125 },
@@ -60,6 +82,7 @@ it("cuts off motion and later triggers and waits at the timeout pose", () => {
   expect(timeline.totalTime).toBeCloseTo(timeout + 1);
   expect(getPlaybackActionMarkers(full)).toHaveLength(1);
   expect(getPlaybackActionMarkers(timeline)).toHaveLength(0);
+  expect(getPlaybackActions(timeline, timeout + 0.5)).toEqual(["WAIT"]);
   expect(getPlaybackPoseAtTime(timeline, timeout + 0.5, points).pose)
     .toEqual(getPlaybackPoseAtTime(full, timeout, points).pose);
   for (const limit of [0, full.totalTime + 1]) {

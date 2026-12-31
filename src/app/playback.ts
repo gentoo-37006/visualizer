@@ -58,32 +58,56 @@ export type PlaybackSegment =
 export type PlaybackTimeline = {
   segments: PlaybackSegment[];
   totalTime: number;
+  actions?: PlaybackAction[];
 };
+
+type PlaybackAction = {
+  time: number;
+  name: string;
+  mode: "submit" | "remove" | "run";
+  duration?: number;
+  marker?: PlaybackActionMarker;
+};
+
+export function getPlaybackActions(timeline: PlaybackTimeline, time: number) {
+  const active = new Map<string, number>();
+  for (const action of timeline.actions ?? []) {
+    if (action.time > time) break;
+    if (action.mode === "remove") active.delete(action.name);
+    else if (action.mode === "submit") active.set(action.name, Infinity);
+    // Untimed runs have no simulated duration. Show a cue without delaying playback.
+    else active.set(action.name, action.time + (action.duration || 0.5));
+  }
+  return [...active].filter(([, end]) => time < end).map(([name]) => name);
+}
 
 export const PLAYBACK_ACTION_COLOR = "#f97316";
 export type PlaybackActionMarker = { id: string; time: number; label: string };
 
 export const getPlaybackActionMarkers = (timeline: PlaybackTimeline): PlaybackActionMarker[] =>
-  timeline.segments.flatMap((segment, segmentIndex) => {
-    if (segment.kind !== "path") return [];
-    return (segment.point.actionTriggers ?? []).flatMap((trigger) => {
-      if (!Number.isFinite(trigger.t)) return [];
-      const fraction = clamp01(trigger.t);
-      const distance = fraction * segment.profile.distance;
-      const frameIndex = findFirstIndexAtOrAfter(segment.simulationFrames.length, (i) => segment.simulationFrames[i].distance, distance);
-      if (frameIndex < 0) return [];
-      const frameEnd = segment.simulationFrames[frameIndex];
-      const frameStart = segment.simulationFrames[Math.max(0, frameIndex - 1)];
-      const frameProgress = frameEnd.distance > frameStart.distance ? clamp01((distance - frameStart.distance) / (frameEnd.distance - frameStart.distance)) : 0;
-      const triggerTime = interpolateNumber(frameStart.time, frameEnd.time, frameProgress);
-      if (triggerTime > segment.duration) return [];
-      return [{
-        id: `${segmentIndex}-${trigger.id}`,
-        time: segment.startTime + triggerTime,
-        label: `${trigger.mode === "remove" ? "Remove" : "Submit"} ${trigger.actionName} (${segment.point.name ?? "Path"}, ${(fraction * 100).toFixed(1)}% of distance)`,
-      }];
-    });
-  });
+  (timeline.actions ?? []).flatMap(action => action.marker ? [action.marker] : []);
+
+function pathActions(segment: Extract<PlaybackSegment, { kind: "path" }>, segmentIndex: number): PlaybackAction[] {
+  return (segment.point.actionTriggers ?? []).flatMap((trigger) => {
+    if (!Number.isFinite(trigger.t)) return [];
+    const fraction = clamp01(trigger.t);
+    const distance = fraction * segment.profile.distance;
+    const frameIndex = findFirstIndexAtOrAfter(segment.simulationFrames.length, (i) => segment.simulationFrames[i].distance, distance);
+    if (frameIndex < 0) return [];
+    const frameEnd = segment.simulationFrames[frameIndex];
+    const frameStart = segment.simulationFrames[Math.max(0, frameIndex - 1)];
+    const frameProgress = frameEnd.distance > frameStart.distance ? clamp01((distance - frameStart.distance) / (frameEnd.distance - frameStart.distance)) : 0;
+    const triggerTime = interpolateNumber(frameStart.time, frameEnd.time, frameProgress);
+    if (triggerTime > segment.duration) return [];
+    const time = segment.startTime + triggerTime;
+    const marker = {
+      id: `${segmentIndex}-${trigger.id}`,
+      time,
+      label: `${trigger.mode === "remove" ? "Remove" : "Submit"} ${trigger.actionName} (${segment.point.name ?? "Path"}, ${(fraction * 100).toFixed(1)}% of distance)`,
+    };
+    return [{ time, name: trigger.actionName, mode: trigger.mode, marker }];
+  }).sort((a, b) => a.time - b.time);
+}
 
 export const interpolateNumber = (start: number, end: number, t: number) => start + (end - start) * t;
 
@@ -368,6 +392,7 @@ export const buildPlaybackTimeline = (
   simulationParameters: SimulationParameters = DEFAULT_SIMULATION_PARAMETERS
 ): PlaybackTimeline => {
   const segments: PlaybackSegment[] = [];
+  const actions: PlaybackAction[] = [];
   let elapsedTime = 0;
   let currentPose: PlaybackPose = {
     nx: points[0]?.nx ?? 0.5,
@@ -378,6 +403,9 @@ export const buildPlaybackTimeline = (
 
   orderedSequenceItems.forEach((item) => {
     if (item.kind === "action") {
+      if (item.mode !== "wait") {
+        actions.push({ time: elapsedTime, name: item.name, mode: item.mode, duration: item.timeout });
+      }
       if ((item.mode === "run" || item.mode === "wait") && item.timeout > 0) {
         segments.push({
           kind: "wait",
@@ -454,6 +482,7 @@ export const buildPlaybackTimeline = (
         profile,
         simulationFrames,
       };
+      actions.push(...pathActions(segment, segments.length));
       segments.push(segment);
       elapsedTime += duration;
       if (duration < fullDuration) {
@@ -469,7 +498,7 @@ export const buildPlaybackTimeline = (
     }
   });
 
-  return { segments, totalTime: elapsedTime };
+  return { segments, totalTime: elapsedTime, actions };
 };
 
 export const getPlaybackPoseAtTime = (

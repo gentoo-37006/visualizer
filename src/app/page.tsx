@@ -81,6 +81,7 @@ import {
   clamp01,
   createPlaybackTrackBackground,
   getPlaybackActionMarkers,
+  getPlaybackActions,
   PLAYBACK_ACTION_COLOR,
   getOutOfBoundsPointIds,
   getPathDurationsByPointId,
@@ -1678,6 +1679,7 @@ export default function PathPlannerPage() {
         robotSize={robotDimensions}
         isRobotOutOfBounds={isRobotOutOfBounds}
         playbackPose={playbackPose}
+        playbackActions={sidebarPage === "auton" && !areActionsHidden ? getPlaybackActions(playbackTimeline, clampedPlaybackTime) : []}
         isPointVisible={isPointVisible}
         areControlPointsHidden={areControlPointsHidden}
         onPointerDown={handlePointerDown}
